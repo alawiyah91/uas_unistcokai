@@ -1,0 +1,185 @@
+import type { PredictionSnapshot } from "../forecasting/types";
+import type { VisitRouteItem } from "../routing/types";
+import { ROUTE_STATUS_LABELS, PRIORITY_LABELS, type RouteStatus, type PriorityLevel } from "../constants";
+
+/**
+ * Pembentuk CSV (RFC 4180) untuk Fitur F-07 — Ekspor Laporan.
+ * Output memakai UTF-8 BOM agar karakter Indonesia tampil benar di Excel.
+ */
+
+/** Escape satu nilai sel CSV + cegah formula injection di spreadsheet. */
+export function escapeCsvValue(value: unknown): string {
+  if (value === null || value === undefined) return "";
+
+  let text = String(value);
+
+  // Nilai yang diawali karakter formula (mis. "-", "=", "@") diberi apostrof.
+  if (typeof value === "string" && /^[=+\-@\t\r]/.test(text)) {
+    text = `'${text}`;
+  }
+
+  return /[",\r\n]/.test(text) ? `"${text.replace(/"/g, '""')}"` : text;
+}
+
+/** Menggabungkan header + baris menjadi teks CSV (dipisah koma, akhir baris CRLF). */
+export function toCsv(
+  headers: readonly string[],
+  rows: ReadonlyArray<ReadonlyArray<unknown>>,
+): string {
+  const lines = [headers, ...rows].map((row) =>
+    row.map((value) => escapeCsvValue(value)).join(","),
+  );
+  return `\uFEFF${lines.join("\r\n")}\r\n`;
+}
+
+/** Format tanggal-jam ISO ke "DD/MM/YYYY HH.mm WITA" untuk kolom laporan. */
+export function formatDateTimeWita(isoDate: string | Date | null): string {
+  if (!isoDate) return "";
+  const date = typeof isoDate === "string" ? new Date(isoDate) : isoDate;
+  if (Number.isNaN(date.getTime())) return "";
+
+  const formatted = new Intl.DateTimeFormat("id-ID", {
+    timeZone: "Asia/Makassar",
+    day: "2-digit",
+    month: "2-digit",
+    year: "numeric",
+    hour: "2-digit",
+    minute: "2-digit",
+  }).format(date);
+
+  return `${formatted} WITA`;
+}
+
+export const PREDICTION_CSV_HEADERS = [
+  "Kode Toko",
+  "Nama Toko",
+  "SKU",
+  "Nama Produk",
+  "Kategori",
+  "Harga Satuan (Rp)",
+  "Safety Stock",
+  "Stok Saat Ini",
+  "Prediksi Permintaan",
+  "Rekomendasi Restock",
+  "Prioritas",
+  "Rasio Stok/Prediksi",
+  "Aktual (Holdout)",
+  "MAE Error",
+  "Estimasi Nilai Restock (Rp)",
+  "Dibuat Pada",
+] as const;
+
+/** CSV laporan prediksi restock (semua baris snapshot terbaru). */
+export function buildPredictionCsv(snapshot: PredictionSnapshot): string {
+  const rows = snapshot.predictions.map((item) => [
+    item.storeCode,
+    item.storeName,
+    item.skuCode,
+    item.productName,
+    item.category,
+    item.unitPrice,
+    item.safetyStock,
+    item.currentStock,
+    item.predictedDemand,
+    item.recommendedRestock,
+    PRIORITY_LABELS[item.priorityLevel] ?? item.priorityLevel,
+    item.stockToPredictedRatio ?? "",
+    item.actualDemand ?? "",
+    item.maeError ?? "",
+    Math.round(item.recommendedRestock * item.unitPrice),
+    formatDateTimeWita(item.generatedAt),
+  ]);
+
+  return toCsv(PREDICTION_CSV_HEADERS, rows);
+}
+
+export const ROUTE_CSV_HEADERS = [
+  "ID Rute",
+  "Tanggal Rute",
+  "Sales",
+  "Email Sales",
+  "Status Rute",
+  "Urutan",
+  "Kode Toko",
+  "Nama Toko",
+  "Alamat Toko",
+  "Jarak dari Sebelumnya (km)",
+  "Prioritas Toko",
+  "Kunjungan Selesai",
+  "Catatan",
+  "Total Stok Aktual (unit)",
+  "Total Order Restock (unit)",
+  "Rincian Stok & Order",
+  "Jarak Rute Awal (km)",
+  "Jarak Rute Optimal (km)",
+  "Penghematan (km)",
+  "Penghematan (%)",
+  "Estimasi Durasi (menit)",
+] as const;
+
+/** CSV laporan rute kunjungan + hasil pencatatan kunjungan (satu baris per perhentian). */
+export function buildRouteCsv(routes: readonly VisitRouteItem[]): string {
+  const rows: unknown[][] = [];
+
+  for (const route of routes) {
+    if (route.stops.length === 0) {
+      rows.push([
+        route.id,
+        route.routeDate,
+        route.salesName,
+        route.salesEmail,
+        ROUTE_STATUS_LABELS[route.status as RouteStatus] ?? route.status,
+        "", "", "", "", "", "", "", "", "", "", "",
+        route.initialDistanceKm,
+        route.optimizedDistanceKm,
+        route.savingsKm,
+        route.savingsPercent,
+        route.estimatedDurationMinutes,
+      ]);
+      continue;
+    }
+
+    for (const stop of route.stops) {
+      const totalActualStock = stop.items.reduce(
+        (total, item) => total + item.actualStock,
+        0,
+      );
+      const totalOrder = stop.items.reduce(
+        (total, item) => total + item.orderQuantity,
+        0,
+      );
+      const orderDetail = stop.items
+        .map(
+          (item) =>
+            `${item.skuCode} ${item.productName}: stok ${item.actualStock}, order ${item.orderQuantity}`,
+        )
+        .join(" | ");
+
+      rows.push([
+        route.id,
+        route.routeDate,
+        route.salesName,
+        route.salesEmail,
+        ROUTE_STATUS_LABELS[route.status as RouteStatus] ?? route.status,
+        stop.visitOrder,
+        stop.storeCode,
+        stop.storeName,
+        stop.address,
+        stop.distanceFromPrevKm,
+        stop.storePriority ? (PRIORITY_LABELS[stop.storePriority as PriorityLevel] ?? stop.storePriority) : "",
+        stop.isVisited ? "Ya" : "Belum",
+        stop.notes ?? "",
+        totalActualStock,
+        totalOrder,
+        orderDetail,
+        route.initialDistanceKm,
+        route.optimizedDistanceKm,
+        route.savingsKm,
+        route.savingsPercent,
+        route.estimatedDurationMinutes,
+      ]);
+    }
+  }
+
+  return toCsv(ROUTE_CSV_HEADERS, rows);
+}

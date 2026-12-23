@@ -1,0 +1,157 @@
+@import "tailwindcss";
+
+@theme {
+  /* Palet utama UniStock AI — biru korporat dengan aksen kuning hangat */
+  --color-brand-50: #eef4ff;
+  --color-brand-100: #dbe7ff;
+  --color-brand-200: #bfd3ff;
+  --color-brand-300: #93b4ff;
+  --color-brand-400: #6090ff;
+  --color-brand-500: #3b6af6;
+  --color-brand-600: #2249eb;
+  --color-brand-700: #1b39d8;
+  --color-brand-800: #1d31ae;
+  --color-brand-900: #1d2f89;
+  --color-brand-950: #151d53;
+
+  --color-accent-300: #ffe27a;
+  --color-accent-400: #ffd43b;
+  --color-accent-500: #f5c400;
+  --color-accent-600: #d9a800;
+}
+
+@theme inline {
+  --font-sans: var(--font-jakarta), ui-sans-serif, system-ui, -apple-system,
+    "Segoe UI", sans-serif;
+  --font-mono: var(--font-jetbrains), ui-monospace, SFMono-Regular, Menlo,
+    Consolas, monospace;
+}
+
+@layer base {
+  html {
+    scroll-behavior: smooth;
+  }
+
+  body {
+    @apply bg-slate-50 font-sans text-slate-900 antialiased;
+  }
+
+  ::selection {
+    background-color: var(--color-brand-600);
+    color: #ffffff;
+  }
+}
+
+/* Latar belakang grid tipis untuk area hero */
+@utility bg-grid-slate {
+  background-image:
+    linear-gradient(to right, rgb(15 23 42 / 0.055) 1px, transparent 1px),
+    linear-gradient(to bottom, rgb(15 23 42 / 0.055) 1px, transparent 1px);
+  background-size: 44px 44px;
+}
+
+@utility bg-grid-white {
+  background-image:
+    linear-gradient(to right, rgb(255 255 255 / 0.07) 1px, transparent 1px),
+    linear-gradient(to bottom, rgb(255 255 255 / 0.07) 1px, transparent 1px);
+  background-size: 40px 40px;
+}
+
+/* Animasi masuk halus untuk kartu/banner (dimatikan saat cetak & reduced motion) */
+@keyframes rise {
+  from {
+    opacity: 0;
+    transform: translateY(10px);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+
+@utility animate-rise {
+  animation: rise 0.55s cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+
+@utility animate-rise-slow {
+  animation: rise 0.7s cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+
+/* Scrollbar tipis untuk daftar di dalam kartu */
+@utility scrollbar-slim {
+  scrollbar-width: thin;
+  scrollbar-color: #cbd5e1 transparent;
+
+  &::-webkit-scrollbar {
+    width: 6px;
+    height: 6px;
+  }
+
+  &::-webkit-scrollbar-thumb {
+    border-radius: 9999px;
+    background-color: #cbd5e1;
+  }
+
+  &::-webkit-scrollbar-track {
+    background-color: transparent;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .animate-rise,
+  .animate-rise-slow {
+    animation: none;
+  }
+}
+
+/* Peta Leaflet: isolasi stacking context agar kontrol peta tidak menimpa header/modal */
+.leaflet-container {
+  z-index: 0;
+  isolation: isolate;
+  font-family: inherit;
+  background: #eef2f7;
+}
+
+.leaflet-container a {
+  color: var(--color-brand-700);
+}
+
+.leaflet-popup-content-wrapper {
+  border-radius: 0.9rem;
+  box-shadow: 0 12px 30px -12px rgb(15 23 42 / 0.35);
+}
+
+.leaflet-popup-content {
+  margin: 0.85rem 1rem;
+  line-height: 1.45;
+}
+
+/* Mode cetak (F-07): latar putih, tanpa bayangan, konten terbaca jelas */
+@media print {
+  @page {
+    size: A4;
+    margin: 12mm;
+  }
+
+  html,
+  body {
+    background: #ffffff !important;
+  }
+
+  body {
+    -webkit-print-color-adjust: exact;
+    print-color-adjust: exact;
+  }
+
+  a {
+    color: inherit !important;
+    text-decoration: none !important;
+  }
+
+  .animate-rise,
+  .animate-rise-slow {
+    animation: none !important;
+    opacity: 1 !important;
+    transform: none !important;
+  }
+}

@@ -1,0 +1,45 @@
+import { connection, type NextRequest } from "next/server";
+
+import { apiError, apiSuccess } from "@/lib/api/response";
+import { requireAdmin } from "@/lib/auth/admin";
+import { FORECAST } from "@/lib/constants";
+import {
+  InsufficientHistoryError,
+  generateRestockPredictions,
+} from "@/lib/forecasting/service";
+
+/**
+ * POST /api/predictions/generate
+ * Menjalankan model Weighted Moving Average + evaluasi MAE atas seluruh
+ * sales_history, lalu mengganti snapshot restock_predictions dengan hasil
+ * terbaru (khusus Admin).
+ *
+ * Body tidak diperlukan. Respons 201:
+ *   { data: PredictionSnapshot, meta: { skipped: SkippedCombination[] } }
+ */
+export async function POST(request: NextRequest) {
+  // Pastikan selalu dievaluasi saat request (tidak di-cache).
+  await connection();
+
+  const unauthorized = await requireAdmin(request);
+  if (unauthorized) return unauthorized;
+
+  try {
+    const { snapshot, skipped } = await generateRestockPredictions();
+
+    return apiSuccess(snapshot, { skipped }, { status: 201 });
+  } catch (error) {
+    if (error instanceof InsufficientHistoryError) {
+      return apiError("INSUFFICIENT_HISTORY", error.message, 422, {
+        minHistoryWeeks: FORECAST.MIN_HISTORY_WEEKS,
+      });
+    }
+
+    console.error("[UniStock AI] Gagal menghasilkan prediksi restock:", error);
+    return apiError(
+      "INTERNAL_ERROR",
+      "Gagal menghasilkan prediksi restock.",
+      500,
+    );
+  }
+}

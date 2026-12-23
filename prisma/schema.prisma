@@ -1,0 +1,184 @@
+// ============================================================================
+// UniStock AI — Skema Database (Prisma ORM + SQLite)
+// Sistem Prediksi Restock & Optimasi Rute Kunjungan Sales
+// Unilever Indonesia — General Trade
+//
+// 7 entitas utama sesuai PRD:
+//   users, stores, products, sales_history, restock_predictions,
+//   visit_routes, visit_route_stops
+//
+// Catatan: SQLite tidak mendukung tipe ENUM native, sehingga kolom ber-enum
+// (role, priority_level, status) disimpan sebagai String dan divalidasi
+// di lapisan aplikasi (lihat src/lib/constants.ts).
+// ============================================================================
+
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "sqlite"
+  url      = env("DATABASE_URL")
+}
+
+// ----------------------------------------------------------------------------
+// users — akun Admin/Supervisor dan Sales Lapangan
+// ----------------------------------------------------------------------------
+model User {
+  id           Int      @id @default(autoincrement())
+  name         String
+  email        String   @unique
+  passwordHash String   @map("password_hash")
+  role         String   @default("sales") // 'admin' | 'sales'
+  createdAt    DateTime @default(now()) @map("created_at")
+
+  assignedStores Store[]    @relation("StoreAssignedSales")
+  visitRoutes    VisitRoute[]
+
+  @@map("users")
+}
+
+// ----------------------------------------------------------------------------
+// stores — toko/warung (outlet General Trade) beserta titik GPS-nya
+// ----------------------------------------------------------------------------
+model Store {
+  id              Int     @id @default(autoincrement())
+  storeCode       String  @unique @map("store_code")
+  name            String
+  address         String
+  latitude        Float
+  longitude       Float
+  assignedSalesId Int?    @map("assigned_sales_id")
+
+  assignedSales      User?               @relation("StoreAssignedSales", fields: [assignedSalesId], references: [id], onDelete: SetNull)
+  salesHistory       SalesHistory[]
+  restockPredictions RestockPrediction[]
+  routeStops         VisitRouteStop[]
+
+  @@index([assignedSalesId])
+  @@map("stores")
+}
+
+// ----------------------------------------------------------------------------
+// products — master SKU Unilever
+// ----------------------------------------------------------------------------
+model Product {
+  id          Int    @id @default(autoincrement())
+  skuCode     String @unique @map("sku_code")
+  name        String
+  category    String
+  unitPrice   Int    @map("unit_price") // Rupiah (tanpa desimal)
+  safetyStock Int    @map("safety_stock") // buffer stok minimum (unit)
+
+  salesHistory       SalesHistory[]
+  restockPredictions RestockPrediction[]
+  visitStopItems     VisitStopItem[]
+
+  @@map("products")
+}
+
+// ----------------------------------------------------------------------------
+// sales_history — histori penjualan mingguan per toko & produk
+// ----------------------------------------------------------------------------
+model SalesHistory {
+  id           Int      @id @default(autoincrement())
+  storeId      Int      @map("store_id")
+  productId    Int      @map("product_id")
+  weekNumber   Int      @map("week_number") // nomor minggu ISO (1–53) dari recorded_at
+  currentStock Int      @map("current_stock") // sisa stok akhir minggu (unit)
+  unitsSold    Int      @map("units_sold") // unit terjual selama seminggu
+  recordedAt   DateTime @map("recorded_at") // akhir minggu (hari Minggu)
+
+  store   Store   @relation(fields: [storeId], references: [id], onDelete: Cascade)
+  product Product @relation(fields: [productId], references: [id], onDelete: Cascade)
+
+  // Satu catatan per toko–produk–minggu (recorded_at = penanda minggu)
+  @@unique([storeId, productId, recordedAt])
+  @@index([storeId, recordedAt])
+  @@index([productId])
+  @@map("sales_history")
+}
+
+// ----------------------------------------------------------------------------
+// restock_predictions — hasil prediksi AI (WMA) & evaluasi MAE
+// ----------------------------------------------------------------------------
+model RestockPrediction {
+  id                 Int      @id @default(autoincrement())
+  storeId            Int      @map("store_id")
+  productId          Int      @map("product_id")
+  predictedDemand    Float    @map("predicted_demand") // prediksi permintaan minggu depan (unit)
+  recommendedRestock Float    @map("recommended_restock") // max(0, prediksi + safety_stock - stok)
+  priorityLevel      String   @map("priority_level") // 'tinggi' | 'sedang' | 'rendah'
+  actualDemand       Float?   @map("actual_demand") // realisasi permintaan (untuk evaluasi MAE)
+  maeError           Float?   @map("mae_error") // |predicted_demand - actual_demand|
+  generatedAt        DateTime @default(now()) @map("generated_at")
+
+  store   Store   @relation(fields: [storeId], references: [id], onDelete: Cascade)
+  product Product @relation(fields: [productId], references: [id], onDelete: Cascade)
+
+  @@index([storeId, generatedAt])
+  @@index([productId])
+  @@index([priorityLevel])
+  @@map("restock_predictions")
+}
+
+// ----------------------------------------------------------------------------
+// visit_routes — rute kunjungan harian sales (hasil optimasi TSP)
+// ----------------------------------------------------------------------------
+model VisitRoute {
+  id                  Int      @id @default(autoincrement())
+  salesId             Int      @map("sales_id")
+  routeDate           DateTime @map("route_date")
+  initialDistanceKm   Float    @map("initial_distance_km") // jarak rute awal/acak (km)
+  optimizedDistanceKm Float    @map("optimized_distance_km") // jarak rute optimal Nearest Neighbor (km)
+  status              String   @default("planned") // 'planned' | 'in_progress' | 'completed'
+
+  sales User             @relation(fields: [salesId], references: [id], onDelete: Cascade)
+  stops VisitRouteStop[]
+
+  @@index([salesId, routeDate])
+  @@map("visit_routes")
+}
+
+// ----------------------------------------------------------------------------
+// visit_route_stops — urutan kunjungan toko dalam sebuah rute
+// ----------------------------------------------------------------------------
+model VisitRouteStop {
+  id                 Int     @id @default(autoincrement())
+  routeId            Int     @map("route_id")
+  storeId            Int     @map("store_id")
+  visitOrder         Int     @map("visit_order") // 1, 2, 3, ... (urutan dari depot)
+  distanceFromPrevKm Float   @map("distance_from_prev_km") // jarak dari titik sebelumnya (km)
+  isVisited          Boolean @default(false) @map("is_visited")
+  notes              String?
+
+  route VisitRoute @relation(fields: [routeId], references: [id], onDelete: Cascade)
+  store Store      @relation(fields: [storeId], references: [id], onDelete: Cascade)
+  items VisitStopItem[]
+
+  @@unique([routeId, visitOrder])
+  @@unique([routeId, storeId])
+  @@index([storeId])
+  @@map("visit_route_stops")
+}
+
+// ----------------------------------------------------------------------------
+// visit_stop_items — hasil pencatatan kunjungan per produk (F-06):
+// sisa stok aktual (stock opname) & jumlah barang yang dipesan untuk restock.
+// Tabel pendukung di luar 7 entitas utama PRD.
+// ----------------------------------------------------------------------------
+model VisitStopItem {
+  id            Int      @id @default(autoincrement())
+  stopId        Int      @map("stop_id")
+  productId     Int      @map("product_id")
+  actualStock   Int      @map("actual_stock") // sisa stok aktual di warung (unit)
+  orderQuantity Int      @default(0) @map("order_quantity") // jumlah barang yang dipesan (unit)
+  recordedAt    DateTime @default(now()) @map("recorded_at")
+
+  stop    VisitRouteStop @relation(fields: [stopId], references: [id], onDelete: Cascade)
+  product Product        @relation(fields: [productId], references: [id], onDelete: Cascade)
+
+  @@unique([stopId, productId])
+  @@index([productId])
+  @@map("visit_stop_items")
+}
