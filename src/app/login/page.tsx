@@ -1,8 +1,7 @@
 import type { Metadata } from "next";
-import Link from "next/link";
 import { redirect } from "next/navigation";
 import { connection } from "next/server";
-import { ArrowLeft, BrainCircuit, MapPinned, Route } from "lucide-react";
+import { BrainCircuit, MapPinned, Route } from "lucide-react";
 
 import { Logo } from "@/components/brand/logo";
 import { LoginForm } from "@/components/auth/login-form";
@@ -59,9 +58,7 @@ export default async function LoginPage() {
         </div>
 
         <div className="relative">
-          <Link href="/" className="inline-flex rounded-xl" aria-label="UniStock AI — beranda">
-            <Logo variant="light" />
-          </Link>
+          <Logo variant="light" />
         </div>
 
         <div className="relative max-w-lg">
@@ -110,17 +107,8 @@ export default async function LoginPage() {
         </div>
 
         <div className="relative mx-auto w-full max-w-md">
-          <div className="flex items-center justify-between gap-3 lg:hidden">
-            <Link href="/" aria-label="UniStock AI — beranda">
-              <Logo />
-            </Link>
-            <Link
-              href="/"
-              className="inline-flex items-center gap-1.5 rounded-lg px-2.5 py-1.5 text-xs font-semibold text-slate-500 hover:bg-slate-100 hover:text-slate-800"
-            >
-              <ArrowLeft className="size-3.5" aria-hidden="true" />
-              Beranda
-            </Link>
+          <div className="flex items-center lg:hidden">
+            <Logo />
           </div>
 
           <div className="mt-8 lg:mt-0">
@@ -137,13 +125,6 @@ export default async function LoginPage() {
           </div>
 
           <LoginForm />
-
-          <p className="mt-8 hidden items-center gap-2 text-xs text-slate-500 lg:flex">
-            <ArrowLeft className="size-3.5" aria-hidden="true" />
-            <Link href="/" className="font-semibold text-slate-600 hover:text-brand-700">
-              Kembali ke halaman utama
-            </Link>
-          </p>
 
           <p className="mt-8 rounded-xl bg-slate-100 px-4 py-3 text-[11px] leading-relaxed text-slate-500">
             Keamanan: kata sandi diverifikasi dengan bcrypt dan sesi disimpan

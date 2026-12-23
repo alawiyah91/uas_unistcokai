@@ -4,7 +4,6 @@ import { useState, type ReactNode } from "react";
 import Link from "next/link";
 import { usePathname, useRouter } from "next/navigation";
 import {
-  ArrowLeft,
   FileText,
   LayoutDashboard,
   LogOut,
@@ -96,6 +95,8 @@ export function AppShell({ variant, user, children }: AppShellProps) {
   const [loggingOut, setLoggingOut] = useState(false);
 
   const navItems = NAV_BY_VARIANT[variant];
+  // Tidak ada situs publik lagi: logo mengarah ke ruang pengguna sendiri.
+  const homeHref = variant === "admin" ? "/admin" : "/sales";
 
   const isActive = (item: NavItem) =>
     item.exact
@@ -211,9 +212,9 @@ export function AppShell({ variant, user, children }: AppShellProps) {
 
         <div className="relative">
           <Link
-            href="/"
+            href={homeHref}
             className="inline-flex rounded-xl px-1 focus-visible:outline-2 focus-visible:outline-offset-4 focus-visible:outline-brand-600"
-            aria-label="UniStock AI — situs publik"
+            aria-label={`UniStock AI — ${VARIANT_LABEL[variant]}`}
           >
             <Logo />
           </Link>
@@ -232,13 +233,6 @@ export function AppShell({ variant, user, children }: AppShellProps) {
         <div className="relative mt-auto space-y-3 pt-6">
           {tipCard}
           {userCard}
-          <Link
-            href="/"
-            className="flex items-center justify-center gap-2 rounded-xl px-3 py-2 text-xs font-semibold text-slate-500 transition hover:bg-slate-100 hover:text-slate-800"
-          >
-            <ArrowLeft className="size-3.5" aria-hidden="true" />
-            Kembali ke situs publik
-          </Link>
         </div>
       </aside>
 
@@ -246,8 +240,8 @@ export function AppShell({ variant, user, children }: AppShellProps) {
         {/* Header mobile */}
         <header className="sticky top-0 z-30 flex h-16 items-center justify-between border-b border-slate-200/70 bg-white/85 px-4 backdrop-blur-xl lg:hidden print:hidden">
           <Link
-            href="/"
-            aria-label="UniStock AI — situs publik"
+            href={homeHref}
+            aria-label={`UniStock AI — ${VARIANT_LABEL[variant]}`}
             className="rounded-xl"
           >
             <Logo />

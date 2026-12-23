@@ -14,7 +14,7 @@ Proyek UAS AI dalam Bisnis (Opsi A: Sistem Informasi + AI). Fondasi aplikasi web
 - [x] Struktur folder Next.js 16 (App Router) + TypeScript + Tailwind CSS 4
 - [x] Skema `prisma/schema.prisma`: 7 tabel inti + tabel pendukung `visit_stop_items`, relasi, indeks, dan migrasi
 - [x] Seeder modular: 2 pengguna (kata sandi bcrypt), 10 toko Denpasar Selatan, 6 SKU Unilever, 480 baris histori penjualan (8 minggu)
-- [x] Halaman publik `/` dengan ringkasan data live dari SQLite
+- [x] Akar situs `/` langsung diarahkan ke halaman login (situs publik/landing sudah dihapus) — halaman pertama yang tampil adalah `/login`
 - [x] Health check `GET /api/health`
 - [x] **F-04 AI Prediksi Restock** — WMA + backtest MAE + rekomendasi restock + prioritas, simpan ke `restock_predictions`, API Admin, serta tampilan di dashboard (tabel, prioritas, kartu MAE)
 - [x] **F-05 AI Optimasi Rute Sales** — Nearest Neighbor Heuristic (TSP) + Haversine, perbandingan rute awal vs optimal & penghematan, simpan ke `visit_routes` + `visit_route_stops`, API Admin, peta Leaflet di ruang Sales
@@ -129,7 +129,7 @@ Kata sandi disimpan di kolom `users.password_hash` sebagai hash bcrypt (prefix `
 ├─ src/
 │  ├─ proxy.ts                   # Penjaga rute /admin, /sales, /login (redirect 307 sesuai peran)
 │  ├─ app/
-│  │  ├─ layout.tsx, page.tsx, globals.css, icon.svg   # Root layout + landing publik
+│  │  ├─ layout.tsx, page.tsx, globals.css, icon.svg   # Root layout + "/" (redirect ke /login)
 │  │  ├─ login/page.tsx           # F-01: halaman login (panel merek + form + akun demo)
 │  │  ├─ admin/
 │  │  │  ├─ layout.tsx            # Guard sesi Admin + AppShell
@@ -150,13 +150,12 @@ Kata sandi disimpan di kolom `users.password_hash` sebagai hash bcrypt (prefix `
 │  │     └─ health/route.ts                        # GET  /api/health
 │  ├─ components/
 │  │  ├─ auth/login-form.tsx      # Form login (client)
-│  │  ├─ layout/                  # app-shell (sidebar admin/sales + logout), site-header, site-footer
+│  │  ├─ layout/                  # app-shell (sidebar admin/sales, topbar, logout)
 │  │  ├─ admin/                   # kpi-card, stock-demand-chart (Recharts), priority-summary-card,
 │  │  │                           # admin-actions (generate), print-button
 │  │  ├─ sales/                   # route-workspace (peta + daftar stop + modal kunjungan),
 │  │  │                           # route-map (dynamic ssr:false), route-map-canvas (react-leaflet)
-│  │  ├─ landing/                 # hero, data-demo, modules, ai-engines, foundation
-│  │  ├─ brand/logo.tsx, ui/      # section-heading, status-badge (prioritas & status rute)
+│  │  ├─ brand/logo.tsx, ui/      # skeleton, status-badge (prioritas & status rute)
 │  └─ lib/
 │     ├─ auth/                    # password.ts, token.ts (HMAC sesi), session.ts (cookie), admin.ts (guard)
 │     ├─ api/                     # response.ts (apiSuccess/apiError), request.ts (parser)
@@ -659,7 +658,7 @@ Galat: `400 BAD_REQUEST` (items kosong/bukan bilangan bulat, catatan > 500 karak
 
 | Jenis | Path | Akses |
 | --- | --- | --- |
-| Halaman | `/` (publik), `/login` | Semua |
+| Halaman | `/` → redirect ke `/login`; `/login` | Semua |
 | Halaman | `/admin`, `/admin/laporan` | Sesi Admin |
 | Halaman | `/sales` | Sesi Sales |
 | API | `POST /api/auth/login`, `POST /api/auth/logout`, `GET /api/auth/me` | Semua / sesi |
@@ -673,7 +672,7 @@ Galat: `400 BAD_REQUEST` (items kosong/bukan bilangan bulat, catatan > 500 karak
 
 ## 10. Keputusan teknis
 
-- **Next.js 16 dengan Cache Components + Partial Prefetching** (default `create-next-app`). Ringkasan database di halaman `/` dibaca saat request di dalam komponen async yang dibungkus `<Suspense>` dan memanggil `connection()`, sehingga halaman tetap memiliki static shell sementara angkanya selalu segar. Seluruh route handler dinamis (memanggil `connection()`). Halaman terautentikasi (`/login`, `/admin`, `/admin/laporan`, `/sales`) membaca cookie sesi/`searchParams`/data live dan sengaja di-opt-out dari validasi static shell dengan `export const instant = false` (blocking route) — build Next 16.5 mensyaratkan ini bila data runtime diakses di luar `<Suspense>`.
+- **Next.js 16 dengan Cache Components + Partial Prefetching** (default `create-next-app`). Situs publik/landing sudah dihapus: akar situs `/` (`src/app/page.tsx`) hanya melakukan `redirect("/login")`, sehingga halaman pertama yang tampil adalah halaman login (pengguna yang sudah memiliki sesi diteruskan Proxy ke ruangnya). Seluruh route handler dinamis (memanggil `connection()`). Halaman (`/login`, `/admin`, `/admin/laporan`, `/sales`) membaca cookie sesi/`searchParams`/data live dan sengaja di-opt-out dari validasi static shell dengan `export const instant = false` (blocking route) — build Next 16.5 mensyaratkan ini bila data runtime diakses di luar `<Suspense>`.
 - **Autentikasi dipisah tiga modul kecil:** `auth/token.ts` (murni: buat/verifikasi token HMAC, opsi cookie, path per peran — dipakai juga oleh `src/proxy.ts`), `auth/session.ts` (`getSessionUser()` via `next/headers`), dan `auth/admin.ts` (`requireAdmin()` async: sesi Admin atau API key). Logout bersifat stateless (cookie dihapus); token yang sudah terbit tetap valid sampai `exp` (8 jam) — trade-off umum sesi JWT/HMAC tanpa blocklist.
 - **Proxy dipakai untuk redirect berbasis peran dengan status HTTP 307 asli** sebelum render, sehingga pengguna tanpa sesi tidak pernah menerima konten halaman terproteksi. Guard di layout tetap dipertahankan sebagai pertahanan berlapis.
 - **Recharts hanya dirender di komponen client** (`stock-demand-chart.tsx`) yang menerima data agregat siap pakai dari server (`src/lib/reporting/service.ts`), sehingga halaman dashboard tetap Server Component. **Leaflet** dimuat lewat `next/dynamic(..., { ssr: false })` di dalam komponen client (`route-map.tsx` → `route-map-canvas.tsx`); marker memakai `L.divIcon` bernomor (tanpa aset gambar) dan tile OpenStreetMap. CSS Leaflet diisolasi (`isolation: isolate; z-index: 0`) agar kontrol peta tidak menimpa header atau modal.
@@ -682,7 +681,7 @@ Galat: `400 BAD_REQUEST` (items kosong/bukan bilangan bulat, catatan > 500 karak
 - **Modul forecasting dipisah dua lapis:** `wma.ts` berisi fungsi murni tanpa dependensi database (mudah diuji dan dipakai ulang), sedangkan `service.ts` menangani query Prisma, transaksi snapshot, dan penyusunan DTO. Konstanta model tetap satu sumber di `src/lib/constants.ts` (`FORECAST`).
 - **Prisma dipin ke 6.19.3.** Prisma 7/8 beralih ke driver adapter native dan `prisma.config.ts`; untuk SQLite lokal, Prisma 6 lebih sederhana dan stabil. Peringatan `package.json#prisma is deprecated` dari CLI bersifat informatif dan aman diabaikan selama memakai Prisma 6.
 - **Tailwind CSS 4** diproses lewat loader `@tailwindcss/turbopack` (bawaan scaffold Next 16). Palet `brand-*`, `accent-*`, dan font didefinisikan di `src/app/globals.css`; font Plus Jakarta Sans & JetBrains Mono dimuat dengan `next/font`.
-- **Tema UI** memakai token warna `brand-*` (biru korporat) dan `accent-*` (kuning) di `src/app/globals.css`; komponen bersama: `AppShell` (sidebar desktop + menu lipat mobile, tombol keluar), `status-badge` (prioritas & status rute), `kpi-card`, `section-heading`.
+- **Tema UI** memakai token warna `brand-*` (biru korporat) dan `accent-*` (kuning) di `src/app/globals.css`; komponen bersama: `AppShell` (sidebar desktop + menu lipat mobile, tombol keluar), `status-badge` (prioritas & status rute), `kpi-card`, `skeleton`.
 - **Logika domain terpusat di `src/lib/constants.ts`**: peran, tingkat prioritas + ambang batas (≤ 20% tinggi, 21–50% sedang, > 50% rendah), status rute, koordinat depot, parameter WMA (`FORECAST`), dan parameter Haversine (`ROUTE_OPTIMIZATION`).
 - **Keamanan kata sandi** memakai `bcryptjs` dengan 10 salt rounds melalui `src/lib/auth/password.ts`.
 - **Guard Admin** (`requireAdmin()` di `src/lib/auth/admin.ts`) menerima sesi login `role = "admin"` **atau** API key `ADMIN_API_KEY` (header `x-api-key` / Bearer, dibandingkan dengan `timingSafeEqual`) untuk integrasi/curl. Sesi Sales yang mencoba endpoint Admin mendapat `403 FORBIDDEN`. API key tetap dipertahankan agar skrip pengujian dan integrasi otomatis tidak bergantung pada cookie.
