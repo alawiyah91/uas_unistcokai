@@ -4,9 +4,10 @@
   "private": true,
   "description": "UniStock AI — Sistem Prediksi Restock & Optimasi Rute Kunjungan Sales Unilever Indonesia (General Trade)",
   "scripts": {
-    "dev": "next dev",
+    "dev": "next dev -H 0.0.0.0",
     "build": "next build",
-    "start": "next start",
+    "start": "next start -H 0.0.0.0",
+    "share": "powershell -NoProfile -ExecutionPolicy Bypass -File scripts/share-public.ps1",
     "lint": "eslint",
     "typecheck": "tsc --noEmit",
     "test": "tsx --test src/lib/forecasting/wma.test.ts src/lib/routing/routing.test.ts src/lib/reporting/csv.test.ts src/lib/maps.test.ts",

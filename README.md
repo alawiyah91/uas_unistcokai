@@ -88,6 +88,32 @@ Setelah `db:setup`, tabel `restock_predictions`, `visit_routes`, `visit_route_st
 
 > **Catatan Windows PowerShell:** bila `npm` diblokir kebijakan eksekusi skrip (`npm.ps1 cannot be loaded`), gunakan `npm.cmd` (misalnya `npm.cmd run db:setup`) atau jalankan perintah dari Command Prompt.
 
+### Akses dari perangkat lain (HP, tablet, PC lain)
+
+Aplikasi sudah responsif untuk layar kecil dan server mendengarkan di semua antarmuka jaringan (`-H 0.0.0.0` pada `npm run dev` / `npm run start`). Ada dua cara membukanya dari perangkat lain:
+
+**1. Jaringan yang sama (LAN / Wi-Fi) — gratis & cepat**
+
+```powershell
+# cari alamat IPv4 komputer ini (mis. 192.168.102.119), lalu buka dari HP/PC lain:
+ipconfig
+#   http://192.168.102.119:3000
+```
+
+- HP/tablet harus terhubung ke Wi-Fi yang sama dengan komputer server.
+- Izinkan **Node.js** melewati Windows Firewall saat diminta (profil Private/Public). Jika Wi-Fi kampus/kantor memakai *client isolation* (perangkat tidak bisa saling terhubung), gunakan hotspot ponsel atau cara kedua.
+- Jika ingin ganti port: `set PORT=4000` (cmd) sebelum `npm run start`, atau `npm run start -- -p 4000`.
+
+**2. Dari internet — URL publik HTTPS sementara (tanpa akun)**
+
+```powershell
+npm run share
+```
+
+Perintah ini menjalankan `scripts/share-public.ps1`: memastikan server lokal hidup, mengunduh **cloudflared** sekali ke `%USERPROFILE%\.local\cloudflared`, lalu membuat *Cloudflare Quick Tunnel* dan menampilkan alamat publik `https://<acak>.trycloudflare.com`. Alamat itu bisa dibuka dari perangkat mana pun yang terhubung internet (HP, tablet, laptop) selama proses tunnel berjalan; tekan `Ctrl+C` untuk menutupnya. URL berubah setiap kali tunnel dijalankan ulang.
+
+> **Keamanan:** alamat publik dapat dikunjungi siapa saja yang mengetahuinya. Semua halaman kecuali `/login` tetap terlindungi sesi (cookie otomatis bertanda `Secure` di HTTPS), tetapi akun demo di README ini bersifat publik — jangan gunakan untuk data sungguhan, dan hentikan tunnel setelah demo selesai.
+
 ### Akun demo
 
 | Peran | Nama | Email | Kata sandi |
@@ -103,7 +129,8 @@ Kata sandi disimpan di kolom `users.password_hash` sebagai hash bcrypt (prefix `
 | --- | --- |
 | `npm run dev` | Server pengembangan Next.js |
 | `npm run build` | Build produksi |
-| `npm run start` | Menjalankan hasil build produksi |
+| `npm run start` | Menjalankan hasil build produksi di semua antarmuka (`0.0.0.0:3000`) |
+| `npm run share` | Membuat URL publik HTTPS sementara via Cloudflare Quick Tunnel (butuh server lokal berjalan) |
 | `npm run lint` | ESLint |
 | `npm run typecheck` | Pemeriksaan tipe TypeScript (`tsc --noEmit`) |
 | `npm test` | 54 unit test: model AI (WMA, MAE, Nearest Neighbor, Haversine), utilitas tanggal, pembentuk CSV laporan, dan tautan Google Maps |
@@ -165,6 +192,7 @@ Kata sandi disimpan di kolom `users.password_hash` sebagai hash bcrypt (prefix `
 │     ├─ reporting/               # service.ts (data dashboard/laporan), csv.ts + csv.test.ts (F-07)
 │     ├─ maps.ts + maps.test.ts   # buildGoogleMapsUrl: tautan navigasi/pencarian Google Maps
 │     ├─ prisma.ts, constants.ts, dates.ts, math.ts, utils.ts
+├─ scripts/share-public.ps1       # npm run share: Cloudflare Quick Tunnel untuk akses dari perangkat mana pun
 ├─ .env.example                   # contoh DATABASE_URL, ADMIN_API_KEY, AUTH_SECRET (salin ke .env; .env di-ignore)
 ├─ next.config.ts                 # Cache Components + Partial Prefetching + Tailwind
 └─ package.json
