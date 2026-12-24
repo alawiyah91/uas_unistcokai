@@ -97,6 +97,8 @@ export const ROUTE_STATUSES = {
   PLANNED: "planned",
   IN_PROGRESS: "in_progress",
   COMPLETED: "completed",
+  /** Rute lama yang diganti rute baru pada tanggal yang sama — diarsipkan, tidak dihapus. */
+  REPLACED: "replaced",
 } as const;
 
 export type RouteStatus = (typeof ROUTE_STATUSES)[keyof typeof ROUTE_STATUSES];
@@ -107,14 +109,21 @@ export const ALL_ROUTE_STATUSES: RouteStatus[] = [
   ROUTE_STATUSES.COMPLETED,
 ];
 
+/** Semua status yang sah untuk filter API (termasuk arsip "replaced"). */
+export const ALL_STORED_ROUTE_STATUSES: RouteStatus[] = [
+  ...ALL_ROUTE_STATUSES,
+  ROUTE_STATUSES.REPLACED,
+];
+
 export const ROUTE_STATUS_LABELS: Record<RouteStatus, string> = {
   planned: "Direncanakan",
   in_progress: "Sedang Berjalan",
   completed: "Selesai",
+  replaced: "Diganti (arsip)",
 };
 
 export function isRouteStatus(value: string): value is RouteStatus {
-  return (ALL_ROUTE_STATUSES as string[]).includes(value);
+  return (ALL_STORED_ROUTE_STATUSES as string[]).includes(value);
 }
 
 // ---------------------------------------------------------------------------

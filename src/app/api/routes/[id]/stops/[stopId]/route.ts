@@ -157,6 +157,8 @@ export async function PATCH(
       items,
       notes,
       isVisited,
+      // Pelaku untuk riwayat kunjungan (visit_stop_logs) & jejak audit.
+      actor: { userId: user.id, userName: user.name, userRole: user.role },
     });
     return apiSuccess(updatedRoute);
   } catch (error) {

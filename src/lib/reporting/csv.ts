@@ -1,6 +1,7 @@
 import type { PredictionSnapshot } from "../forecasting/types";
 import type { VisitRouteItem } from "../routing/types";
 import { ROUTE_STATUS_LABELS, PRIORITY_LABELS, type RouteStatus, type PriorityLevel } from "../constants";
+import type { ActivityLogItem } from "./history";
 
 /**
  * Pembentuk CSV (RFC 4180) untuk Fitur F-07 — Ekspor Laporan.
@@ -182,4 +183,29 @@ export function buildRouteCsv(routes: readonly VisitRouteItem[]): string {
   }
 
   return toCsv(ROUTE_CSV_HEADERS, rows);
+}
+
+export const ACTIVITY_CSV_HEADERS = [
+  "Waktu",
+  "Pelaku",
+  "Peran",
+  "Aksi",
+  "Tipe Entitas",
+  "ID Entitas",
+  "Ringkasan",
+] as const;
+
+/** CSV jejak audit (activity_logs) — setiap pembaruan data tercatat permanen. */
+export function buildActivityCsv(logs: readonly ActivityLogItem[]): string {
+  const rows = logs.map((log) => [
+    formatDateTimeWita(log.createdAt),
+    log.actorName,
+    log.actorRole ?? "",
+    log.action,
+    log.entityType ?? "",
+    log.entityId ?? "",
+    log.summary,
+  ]);
+
+  return toCsv(ACTIVITY_CSV_HEADERS, rows);
 }

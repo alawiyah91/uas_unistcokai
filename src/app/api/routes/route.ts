@@ -4,7 +4,7 @@ import { parsePositiveIntParam } from "@/lib/api/request";
 import { apiError, apiSuccess } from "@/lib/api/response";
 import { requireAdmin } from "@/lib/auth/admin";
 import {
-  ALL_ROUTE_STATUSES,
+  ALL_STORED_ROUTE_STATUSES,
   isRouteStatus,
   type RouteStatus,
 } from "@/lib/constants";
@@ -35,7 +35,7 @@ export async function GET(request: NextRequest) {
     if (!isRouteStatus(statusParam)) {
       return apiError(
         "BAD_REQUEST",
-        `Parameter "status" harus salah satu dari: ${ALL_ROUTE_STATUSES.join(", ")}.`,
+        `Parameter "status" harus salah satu dari: ${ALL_STORED_ROUTE_STATUSES.join(", ")}.`,
         400,
       );
     }

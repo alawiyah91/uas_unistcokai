@@ -63,20 +63,33 @@ export async function GET(request: NextRequest) {
     );
   }
 
+  // Opsional: ambil snapshot dari run riwayat tertentu (prediction_runs.id).
+  const runId = parsePositiveIntParam(searchParams.get("runId"));
+  if (runId === null) {
+    return apiError(
+      "BAD_REQUEST",
+      'Parameter "runId" harus berupa bilangan bulat positif.',
+      400,
+    );
+  }
+
   try {
     const snapshot = await getLatestPredictionSnapshot({
       priority,
       storeId,
       productId,
+      runId,
     });
 
     return apiSuccess(snapshot, {
       total: snapshot.predictions.length,
       totalInSnapshot: snapshot.summary.totalPredictions,
+      runId: snapshot.runId,
       filters: {
         priority: priority ?? null,
         storeId: storeId ?? null,
         productId: productId ?? null,
+        runId: runId ?? null,
       },
     });
   } catch (error) {

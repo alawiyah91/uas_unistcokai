@@ -5,6 +5,7 @@ import Link from "next/link";
 import { usePathname, useRouter } from "next/navigation";
 import {
   FileText,
+  History,
   LayoutDashboard,
   LogOut,
   Map,
@@ -44,6 +45,12 @@ const NAV_BY_VARIANT: Record<ShellVariant, NavItem[]> = {
       label: "Laporan & Ekspor",
       title: "Laporan & Ekspor",
       icon: FileText,
+    },
+    {
+      href: "/admin/riwayat",
+      label: "Riwayat & Aktivitas",
+      title: "Riwayat & Aktivitas",
+      icon: History,
     },
   ],
   sales: [

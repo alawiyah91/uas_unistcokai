@@ -35,8 +35,9 @@ model User {
   role         String   @default("sales") // 'admin' | 'sales'
   createdAt    DateTime @default(now()) @map("created_at")
 
-  assignedStores Store[]    @relation("StoreAssignedSales")
+  assignedStores Store[]       @relation("StoreAssignedSales")
   visitRoutes    VisitRoute[]
+  activityLogs   ActivityLog[]
 
   @@map("users")
 }
@@ -107,6 +108,9 @@ model SalesHistory {
 // ----------------------------------------------------------------------------
 model RestockPrediction {
   id                 Int      @id @default(autoincrement())
+  // runId menautkan prediksi ke sesi generate (prediction_runs). Null hanya
+  // untuk data lama sebelum fitur riwayat ada.
+  runId              Int?     @map("run_id")
   storeId            Int      @map("store_id")
   productId          Int      @map("product_id")
   predictedDemand    Float    @map("predicted_demand") // prediksi permintaan minggu depan (unit)
@@ -116,13 +120,66 @@ model RestockPrediction {
   maeError           Float?   @map("mae_error") // |predicted_demand - actual_demand|
   generatedAt        DateTime @default(now()) @map("generated_at")
 
-  store   Store   @relation(fields: [storeId], references: [id], onDelete: Cascade)
-  product Product @relation(fields: [productId], references: [id], onDelete: Cascade)
+  run     PredictionRun? @relation(fields: [runId], references: [id], onDelete: Cascade)
+  store   Store         @relation(fields: [storeId], references: [id], onDelete: Cascade)
+  product Product       @relation(fields: [productId], references: [id], onDelete: Cascade)
 
+  @@index([runId])
   @@index([storeId, generatedAt])
   @@index([productId])
   @@index([priorityLevel])
   @@map("restock_predictions")
+}
+
+// ----------------------------------------------------------------------------
+// prediction_runs — riwayat setiap kali prediksi restock dijalankan (F-04).
+// Prediksi lama TIDAK dihapus: seluruh barisnya tersimpan di restock_predictions
+// dengan run_id masing-masing.
+// ----------------------------------------------------------------------------
+model PredictionRun {
+  id                      Int      @id @default(autoincrement())
+  generatedAt             DateTime @default(now()) @map("generated_at")
+  triggeredBy             Int?     @map("triggered_by")
+  triggeredByName         String?  @map("triggered_by_name")
+  triggerSource           String   @default("manual") @map("trigger_source") // 'web' | 'api'
+  mae                     Float?
+  holdoutWeekNumber       Int?     @map("holdout_week_number")
+  evaluationSamples       Int?     @map("evaluation_samples")
+  totalPredictions        Int      @map("total_predictions")
+  priorityTinggi          Int      @default(0) @map("priority_tinggi")
+  prioritySedang          Int      @default(0) @map("priority_sedang")
+  priorityRendah          Int      @default(0) @map("priority_rendah")
+  totalRecommendedRestock Float    @default(0) @map("total_recommended_restock")
+  totalPredictedDemand    Float    @default(0) @map("total_predicted_demand")
+  outOfStockCount         Int      @default(0) @map("out_of_stock_count")
+
+  predictions RestockPrediction[]
+
+  @@index([generatedAt])
+  @@map("prediction_runs")
+}
+
+// ----------------------------------------------------------------------------
+// activity_logs — jejak audit seluruh pembaruan data (append-only).
+// ----------------------------------------------------------------------------
+model ActivityLog {
+  id         Int      @id @default(autoincrement())
+  userId     Int?     @map("user_id")
+  userName   String?  @map("user_name")
+  userRole   String?  @map("user_role")
+  action     String   // 'prediction.generate' | 'route.generate' | 'route.archive' | 'visit.update'
+  entityType String?  @map("entity_type")
+  entityId   Int?     @map("entity_id")
+  summary    String
+  metadata   String? // JSON string (detail perubahan)
+  createdAt  DateTime @default(now()) @map("created_at")
+
+  user User? @relation(fields: [userId], references: [id], onDelete: SetNull)
+
+  @@index([createdAt])
+  @@index([action])
+  @@index([entityType, entityId])
+  @@map("activity_logs")
 }
 
 // ----------------------------------------------------------------------------
@@ -155,14 +212,40 @@ model VisitRouteStop {
   isVisited          Boolean @default(false) @map("is_visited")
   notes              String?
 
-  route VisitRoute @relation(fields: [routeId], references: [id], onDelete: Cascade)
-  store Store      @relation(fields: [storeId], references: [id], onDelete: Cascade)
+  route VisitRoute      @relation(fields: [routeId], references: [id], onDelete: Cascade)
+  store Store           @relation(fields: [storeId], references: [id], onDelete: Cascade)
   items VisitStopItem[]
+  logs  VisitStopLog[]
 
   @@unique([routeId, visitOrder])
   @@unique([routeId, storeId])
   @@index([storeId])
   @@map("visit_route_stops")
+}
+
+// ----------------------------------------------------------------------------
+// visit_stop_logs — riwayat setiap pembaruan kunjungan (F-06, append-only).
+// Menyimpan snapshot item stok/order, catatan, status kunjungan, dan perubahan
+// stok sales_history setiap kali sales memperbarui perhentian.
+// ----------------------------------------------------------------------------
+model VisitStopLog {
+  id           Int      @id @default(autoincrement())
+  stopId       Int      @map("stop_id")
+  routeId      Int      @map("route_id")
+  storeId      Int      @map("store_id")
+  userId       Int?     @map("user_id")
+  userName     String?  @map("user_name")
+  isVisited    Boolean  @map("is_visited")
+  notes        String?
+  itemsJson    String   @map("items_json") // JSON: snapshot item stok aktual & order
+  stockChanges String?  @map("stock_changes") // JSON: stok sales_history sebelum -> sesudah
+  createdAt    DateTime @default(now()) @map("created_at")
+
+  stop VisitRouteStop @relation(fields: [stopId], references: [id], onDelete: Cascade)
+
+  @@index([stopId, createdAt])
+  @@index([routeId])
+  @@map("visit_stop_logs")
 }
 
 // ----------------------------------------------------------------------------

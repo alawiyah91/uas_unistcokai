@@ -1,8 +1,10 @@
 import { connection, type NextRequest } from "next/server";
 
+import { API_ADMIN_ACTOR } from "@/lib/activity/logger";
 import { readJsonObjectBody } from "@/lib/api/request";
 import { apiError, apiSuccess } from "@/lib/api/response";
 import { requireAdmin } from "@/lib/auth/admin";
+import { getSessionUser } from "@/lib/auth/session";
 import { parseDateOnly } from "@/lib/dates";
 import {
   RouteGenerationError,
@@ -79,7 +81,13 @@ export async function POST(request: NextRequest) {
   }
 
   try {
-    const result = await generateVisitRoute({ salesId, routeDate });
+    // Rute planned lama diarsipkan (bukan dihapus) — lihat riwayat di /admin/riwayat.
+    const user = await getSessionUser();
+    const actor = user
+      ? { userId: user.id, userName: user.name, userRole: user.role }
+      : API_ADMIN_ACTOR;
+
+    const result = await generateVisitRoute({ salesId, routeDate, actor });
 
     return apiSuccess(
       result.route,

@@ -1,5 +1,6 @@
 import type { Prisma } from "@prisma/client";
 
+import { logActivity } from "../activity/logger";
 import {
   DEPOT,
   PRIORITY_LEVELS,
@@ -100,6 +101,17 @@ const routeDetailInclude = {
           product: { select: { skuCode: true, name: true, category: true } },
         },
       },
+      logs: {
+        orderBy: { createdAt: "desc" },
+        take: 5,
+        select: {
+          id: true,
+          createdAt: true,
+          userName: true,
+          isVisited: true,
+          notes: true,
+        },
+      },
     },
   },
 } satisfies Prisma.VisitRouteInclude;
@@ -193,6 +205,13 @@ function toRouteItem(
         actualStock: item.actualStock,
         orderQuantity: item.orderQuantity,
         recordedAt: item.recordedAt.toISOString(),
+      })),
+      logs: stop.logs.map((log) => ({
+        id: log.id,
+        createdAt: log.createdAt.toISOString(),
+        userName: log.userName,
+        isVisited: log.isVisited,
+        notes: log.notes,
       })),
     };
   });
@@ -290,7 +309,8 @@ async function resolveSalesUser(salesId: number | undefined): Promise<SalesUser>
  * lalu menyimpannya ke visit_routes + visit_route_stops.
  *
  * Aturan rute per (sales, tanggal):
- * - Rute berstatus "planned" yang sudah ada akan diganti (dihapus lalu dibuat ulang).
+ * - Rute berstatus "planned" yang sudah ada akan diarsipkan (status "replaced")
+ *   lalu dibuat rute baru — riwayat rute lama tetap tersimpan.
  * - Bila sudah ada rute "in_progress"/"completed", pembuatan rute ditolak (409).
  */
 export async function generateVisitRoute(
@@ -407,10 +427,29 @@ export async function generateVisitRoute(
       );
     }
 
-    // Ganti rute planned lama pada (sales, tanggal) yang sama; stop ikut terhapus (Cascade).
+    // Rute planned lama TIDAK dihapus: diarsipkan dengan status "replaced" agar
+    // seluruh stop, item stok/order, dan riwayat kunjungannya tetap tersimpan.
     const replacedIds = existingRoutes.map((route) => route.id);
     if (replacedIds.length > 0) {
-      await tx.visitRoute.deleteMany({ where: { id: { in: replacedIds } } });
+      await tx.visitRoute.updateMany({
+        where: { id: { in: replacedIds } },
+        data: { status: ROUTE_STATUSES.REPLACED },
+      });
+
+      for (const archivedId of replacedIds) {
+        await logActivity(tx, {
+          actor: input.actor,
+          action: "route.archive",
+          entityType: "visit_route",
+          entityId: archivedId,
+          summary: `Rute #${archivedId} (${routeDateLabel}, ${sales.name}) diarsipkan dan diganti rute baru`,
+          metadata: {
+            routeId: archivedId,
+            salesId: sales.id,
+            routeDate: routeDateLabel,
+          },
+        });
+      }
     }
 
     const created = await tx.visitRoute.create({
@@ -434,6 +473,27 @@ export async function generateVisitRoute(
         },
       },
       select: { id: true },
+    });
+
+    const savings = calculateRouteSavings(initialDistanceKm, optimizedDistanceKm);
+
+    await logActivity(tx, {
+      actor: input.actor,
+      action: "route.generate",
+      entityType: "visit_route",
+      entityId: created.id,
+      summary: `Rute #${created.id} untuk ${sales.name} tanggal ${routeDateLabel} dibuat: ${optimizedStops.length} stop · ${optimizedDistanceKm} km (hemat ${savings.savingsPercent}% dari ${initialDistanceKm} km)${replacedIds.length > 0 ? ` · menggantikan rute #${replacedIds.join(", #")}` : ""}`,
+      metadata: {
+        routeId: created.id,
+        salesId: sales.id,
+        routeDate: routeDateLabel,
+        stops: optimizedStops.length,
+        initialDistanceKm,
+        optimizedDistanceKm,
+        savingsKm: savings.savingsKm,
+        savingsPercent: savings.savingsPercent,
+        archivedRouteIds: replacedIds,
+      },
     });
 
     return { routeId: created.id, replacedRouteIds: replacedIds };
@@ -474,7 +534,9 @@ export async function listVisitRoutes(
   const where: Prisma.VisitRouteWhereInput = {};
 
   if (filters.salesId !== undefined) where.salesId = filters.salesId;
-  if (filters.status !== undefined) where.status = filters.status;
+  // Default: rute aktif saja. Rute arsip ("replaced") hanya muncul bila diminta
+  // lewat filter status=replaced (riwayat lengkap).
+  where.status = filters.status ?? { not: ROUTE_STATUSES.REPLACED };
   if (filters.routeDate !== undefined) where.routeDate = filters.routeDate;
 
   const [routes, predictions] = await Promise.all([

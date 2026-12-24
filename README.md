@@ -22,6 +22,7 @@ Proyek UAS AI dalam Bisnis (Opsi A: Sistem Informasi + AI). Fondasi aplikasi web
 - [x] **F-02 Dashboard Analitik Admin** — KPI jumlah toko, produk kritis (OOS), total rekomendasi restock, nilai MAE, grafik stok vs permintaan (Recharts) per produk/toko, sebaran prioritas, rute & kunjungan
 - [x] **F-06 Pencatatan Kunjungan** — form stok aktual + order restock + catatan + tandai selesai di ruang Sales (`PATCH /api/routes/[id]/stops/[stopId]`)
 - [x] **F-07 Laporan & Ekspor** — halaman `/admin/laporan`, ekspor CSV prediksi & rute/kunjungan, mode cetak
+- [x] **Persistensi & riwayat** — setiap pembaruan tersimpan sebagai riwayat baru (sesi prediksi `prediction_runs`, rute lama diarsipkan `replaced`, log kunjungan `visit_stop_logs`) + jejak audit `activity_logs`; halaman `/admin/riwayat` dengan 4 tab; CSV aktivitas; riwayat tidak pernah dihapus/ditimpa
 - [ ] F-03 Manajemen Data Master (CRUD toko, produk, akun sales) — tahap berikutnya
 - [x] Lolos `npm run build`, `npm run lint`, `npm run typecheck`, dan `npm test`
 
@@ -125,7 +126,7 @@ Karena filesystem Vercel bersifat sementara, database SQLite lokal (`prisma/dev.
 | Runtime database | `src/lib/prisma-client.ts` → `createPrismaClient()` memakai `@prisma/adapter-libsql` (Turso) bila `TURSO_DATABASE_URL` tersedia; jika tidak, tetap SQLite lokal `file:./dev.db` |
 | Env Vercel (otomatis dari integrasi Turso) | `TURSO_DATABASE_URL`, `TURSO_AUTH_TOKEN` (Production, Preview, Development) |
 | Env Vercel (manual) | `AUTH_SECRET` (rahasia HMAC sesi), `ADMIN_API_KEY` (untuk endpoint Admin via curl/API) |
-| Skema remote | `prisma/migrations/*/migration.sql` diterapkan lewat `npm run db:turso` (`scripts/setup-remote-db.ts`) |
+| Skema remote | `prisma/migrations/*/migration.sql` diterapkan lewat `npm run db:turso` (`scripts/setup-remote-db.ts`) secara inkremental — migrasi yang sudah jalan dicatat di tabel `_app_migrations` sehingga penambahan migrasi baru tidak menghapus data |
 | Data demo | `npx tsx prisma/seed.ts` dengan env Turso (10 toko, 6 produk, 480 histori, 2 akun) lalu `POST /api/predictions/generate` + `POST /api/routes/generate` |
 
 **Menyiapkan / mengisi ulang database produksi (Turso):**
@@ -214,7 +215,8 @@ Kata sandi disimpan di kolom `users.password_hash` sebagai hash bcrypt (prefix `
 │  │  ├─ admin/
 │  │  │  ├─ layout.tsx            # Guard sesi Admin + AppShell
 │  │  │  ├─ page.tsx              # F-02: dashboard KPI, grafik Recharts, tabel prioritas, rute
-│  │  │  └─ laporan/page.tsx      # F-07: laporan, filter, tombol CSV & cetak
+│  │  │  ├─ laporan/page.tsx      # F-07: laporan, filter, tombol CSV & cetak, riwayat aktivitas
+│  │  │  └─ riwayat/page.tsx      # Riwayat & Aktivitas: audit, sesi prediksi, rute (arsip), kunjungan
 │  │  ├─ sales/
 │  │  │  ├─ layout.tsx            # Guard sesi Sales + AppShell
 │  │  │  └─ page.tsx              # F-05 & F-06: peta rute, urutan stop, navigasi tanggal
@@ -242,7 +244,8 @@ Kata sandi disimpan di kolom `users.password_hash` sebagai hash bcrypt (prefix `
 │     ├─ forecasting/             # wma.ts + wma.test.ts, service.ts, types.ts   (F-04)
 │     ├─ routing/                 # geo.ts, nearest-neighbor.ts + routing.test.ts, service.ts,
 │     │                           # visits.ts (F-06), types.ts                    (F-05)
-│     ├─ reporting/               # service.ts (data dashboard/laporan), csv.ts + csv.test.ts (F-07)
+│     ├─ activity/logger.ts       # logActivity: jejak audit append-only (activity_logs)
+│     ├─ reporting/               # service.ts (dashboard/laporan), history.ts (riwayat), csv.ts + csv.test.ts
 │     ├─ maps.ts + maps.test.ts   # buildGoogleMapsUrl: tautan navigasi/pencarian Google Maps
 │     ├─ prisma.ts, prisma-client.ts  # singleton + factory SQLite lokal / Turso (Vercel)
 │     ├─ constants.ts, dates.ts, math.ts, utils.ts
@@ -265,7 +268,10 @@ users 1 ────< visit_routes          (visit_routes.sales_id → users.id,
 stores 1 ───< sales_history >─── 1 products
 stores 1 ───< restock_predictions >─── 1 products
 visit_routes 1 ───< visit_route_stops >─── 1 stores
-visit_route_stops 1 ───< visit_stop_items >─── 1 products   (tabel pendukung F-06)
+visit_route_stops 1 ───< visit_stop_items >─── 1 products   (kondisi terkini, F-06)
+visit_route_stops 1 ───< visit_stop_logs                           (riwayat pembaruan kunjungan)
+prediction_runs 1 ───< restock_predictions >─── 1 stores / products (riwayat sesi prediksi)
+users 1 ───< activity_logs                                         (jejak audit, append-only)
 ```
 
 | Tabel | Kolom | Relasi & constraint |
@@ -277,7 +283,10 @@ visit_route_stops 1 ───< visit_stop_items >─── 1 products   (tabel p
 | `restock_predictions` | `id` PK, `store_id` FK, `product_id` FK, `predicted_demand`, `recommended_restock`, `priority_level` (`tinggi` \| `sedang` \| `rendah`), `actual_demand` (nullable), `mae_error` (nullable), `generated_at` | Cascade delete; indeks `priority_level` |
 | `visit_routes` | `id` PK, `sales_id` FK, `route_date`, `initial_distance_km`, `optimized_distance_km`, `status` (`planned` \| `in_progress` \| `completed`) | `sales_id` → `users.id` (cascade); indeks `(sales_id, route_date)` |
 | `visit_route_stops` | `id` PK, `route_id` FK, `store_id` FK, `visit_order`, `distance_from_prev_km`, `is_visited`, `notes` (nullable) | UNIQUE `(route_id, visit_order)` dan `(route_id, store_id)`; cascade delete |
-| `visit_stop_items` *(pendukung F-06)* | `id` PK, `stop_id` FK, `product_id` FK, `actual_stock`, `order_quantity`, `recorded_at` | UNIQUE `(stop_id, product_id)`; cascade delete — menyimpan hasil stock opname & order restock per produk saat kunjungan |
+| `visit_stop_items` *(pendukung F-06)* | `id` PK, `stop_id` FK, `product_id` FK, `actual_stock`, `order_quantity`, `recorded_at` | UNIQUE `(stop_id, product_id)`; cascade delete — kondisi TERKINI stok opname & order per produk saat kunjungan |
+| `prediction_runs` *(riwayat F-04)* | `id` PK, `generated_at`, `triggered_by`, `triggered_by_name`, `trigger_source`, `mae`, `holdout_week_number`, `evaluation_samples`, `total_predictions`, `priority_tinggi/sedang/rendah`, `total_recommended_restock`, `total_predicted_demand`, `out_of_stock_count` | Satu baris per eksekusi prediksi; `restock_predictions.run_id` → `prediction_runs.id` (cascade). Prediksi lama tidak dihapus |
+| `visit_stop_logs` *(riwayat F-06)* | `id` PK, `stop_id` FK, `route_id`, `store_id`, `user_id`, `user_name`, `is_visited`, `notes`, `items_json`, `stock_changes`, `created_at` | Append-only: setiap PATCH kunjungan menambah baris snapshot (item, catatan, status, stok sebelum → sesudah) |
+| `activity_logs` *(jejak audit)* | `id` PK, `user_id` FK (SetNull), `user_name`, `user_role`, `action`, `entity_type`, `entity_id`, `summary`, `metadata` (JSON), `created_at` | Append-only: `prediction.generate`, `route.generate`, `route.archive`, `visit.update` |
 
 **Catatan desain**
 
@@ -737,18 +746,33 @@ Galat: `400 BAD_REQUEST` (items kosong/bukan bilangan bulat, catatan > 500 karak
   File memakai UTF-8 **BOM**, pemisah koma, akhir baris CRLF, quoting RFC 4180, serta proteksi formula injection (nilai teks yang diawali `= + - @` diberi apostrof). Header `Content-Disposition: attachment; filename="unistock-prediksi-YYYY-MM-DD.csv"` / `unistock-rute-....csv`. `dataset` tidak dikenal / filter tidak valid → `400`; tanpa sesi → `401`; sesi Sales → `403`.
 - **Cetak**: tombol **Cetak Laporan** memanggil `window.print()`; CSS `@media print` di `globals.css` menyembunyikan sidebar, tombol, filter, dan kop layar, lalu menampilkan kop cetak (judul, filter, waktu cetak) ukuran A4 dengan tabel yang rapi.
 
-### 9.5 Ringkasan halaman & endpoint
+### 9.5 Persistensi & riwayat pembaruan — data tidak pernah hilang
+
+Semua pembaruan di aplikasi disimpan sebagai **riwayat baru (append-only)**; data lama diarsipkan, bukan dihapus/ditimpa:
+
+| Objek | Perilaku saat ada pembaruan | Cara melihat riwayat |
+| --- | --- | --- |
+| **Prediksi restock** | Setiap generate membuat baris baru `prediction_runs` + 60 baris `restock_predictions` dengan `run_id` barunya. Run lama tetap utuh. | `/admin/riwayat?tab=prediksi` (MAE, prioritas, pelaku, waktu); `GET /api/predictions?runId=<id>`; CSV `/api/reports/export?dataset=prediksi&runId=<id>` |
+| **Rute kunjungan** | Regenerasi rute `planned` pada sales & tanggal yang sama → rute lama berubah status menjadi **`replaced` (Diganti/arsip)** beserta seluruh stop, item, dan lognya; rute baru dibuat dengan id baru. Daftar rute aktif menyembunyikan arsip. | `/admin/riwayat?tab=rute`; `GET /api/routes?status=replaced`; `GET /api/routes/<id-lama>` tetap bisa diakses |
+| **Kunjungan Sales (F-06)** | Setiap PATCH menambah baris `visit_stop_logs` (snapshot item stok/order, catatan, status kunjungan, serta stok `sales_history` sebelum → sesudah) dan entri `activity_logs`. `visit_stop_items` menyimpan kondisi terkini. | `/admin/riwayat?tab=kunjungan`; kartu stop di `/sales` menampilkan jumlah pembaruan & waktu terakhir |
+| **Jejak audit** | `activity_logs` mencatat `prediction.generate`, `route.generate`, `route.archive`, `visit.update` — pelaku (nama user sesi atau "API Admin (x-api-key)"), waktu, ringkasan, dan metadata JSON. | `/admin/riwayat?tab=aktivitas`; bagian "4. Riwayat Aktivitas Terbaru" di `/admin/laporan`; CSV `/api/reports/export?dataset=aktivitas` |
+
+- Satu-satunya cara menghapus data adalah menjalankan seeder (`npm run db:seed` / `db:reset`) secara eksplisit; tidak ada aksi hapus di UI.
+- Rute yang sudah `in_progress`/`completed` tetap terkunci dari regenerasi (`409 ROUTE_LOCKED`), sehingga riwayat kunjungan yang sedang berjalan aman.
+- Batas tampilan: halaman riwayat menampilkan 100 aktivitas, 60 pembaruan kunjungan, 30 sesi prediksi terbaru; seluruh data tetap tersimpan di database dan dapat diunduh via CSV (aktivitas hingga 500 baris terbaru).
+
+### 9.6 Ringkasan halaman & endpoint
 
 | Jenis | Path | Akses |
 | --- | --- | --- |
 | Halaman | `/` → redirect ke `/login`; `/login` | Semua |
-| Halaman | `/admin`, `/admin/laporan` | Sesi Admin |
+| Halaman | `/admin`, `/admin/laporan`, `/admin/riwayat?tab=aktivitas\|prediksi\|rute\|kunjungan` | Sesi Admin |
 | Halaman | `/sales` | Sesi Sales |
 | API | `POST /api/auth/login`, `POST /api/auth/logout`, `GET /api/auth/me` | Semua / sesi |
-| API | `GET /api/predictions`, `POST /api/predictions/generate` | Sesi Admin / API key |
+| API | `GET /api/predictions` (opsional `?runId=` untuk run riwayat), `POST /api/predictions/generate` | Sesi Admin / API key |
 | API | `GET /api/routes`, `POST /api/routes/generate`, `GET /api/routes/[id]` | Sesi Admin / API key |
 | API | `PATCH /api/routes/[id]/stops/[stopId]` | Sesi Sales pemilik rute / Admin |
-| API | `GET /api/reports/export?dataset=prediksi|rute` | Sesi Admin / API key |
+| API | `GET /api/reports/export?dataset=prediksi|rute|aktivitas` (prediksi: opsional `&runId=`) | Sesi Admin / API key |
 | API | `GET /api/health` | Publik |
 
 ---

@@ -46,10 +46,13 @@ function loadEnvIfNeeded(): void {
 /** Kosongkan semua tabel (urutan anak → induk) dan reset AUTOINCREMENT SQLite. */
 async function resetDatabase(prisma: PrismaClient): Promise<void> {
   await prisma.$transaction([
+    prisma.visitStopLog.deleteMany(),
     prisma.visitStopItem.deleteMany(),
     prisma.visitRouteStop.deleteMany(),
     prisma.visitRoute.deleteMany(),
+    prisma.activityLog.deleteMany(),
     prisma.restockPrediction.deleteMany(),
+    prisma.predictionRun.deleteMany(),
     prisma.salesHistory.deleteMany(),
     prisma.store.deleteMany(),
     prisma.product.deleteMany(),

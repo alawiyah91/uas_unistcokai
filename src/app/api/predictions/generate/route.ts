@@ -1,7 +1,9 @@
 import { connection, type NextRequest } from "next/server";
 
+import { API_ADMIN_ACTOR } from "@/lib/activity/logger";
 import { apiError, apiSuccess } from "@/lib/api/response";
 import { requireAdmin } from "@/lib/auth/admin";
+import { getSessionUser } from "@/lib/auth/session";
 import { FORECAST } from "@/lib/constants";
 import {
   InsufficientHistoryError,
@@ -25,9 +27,16 @@ export async function POST(request: NextRequest) {
   if (unauthorized) return unauthorized;
 
   try {
-    const { snapshot, skipped } = await generateRestockPredictions();
+    // Pelaku: user sesi Admin, atau API key Admin. Setiap run disimpan sebagai
+    // riwayat baru (prediction_runs) tanpa menghapus prediksi sebelumnya.
+    const user = await getSessionUser();
+    const actor = user
+      ? { userId: user.id, userName: user.name, userRole: user.role }
+      : API_ADMIN_ACTOR;
 
-    return apiSuccess(snapshot, { skipped }, { status: 201 });
+    const { snapshot, runId, skipped } = await generateRestockPredictions({ actor });
+
+    return apiSuccess(snapshot, { runId, skipped }, { status: 201 });
   } catch (error) {
     if (error instanceof InsufficientHistoryError) {
       return apiError("INSUFFICIENT_HISTORY", error.message, 422, {

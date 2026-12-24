@@ -68,8 +68,10 @@ export type RestockPredictionItem = {
   generatedAt: string;
 };
 
-/** Snapshot prediksi restock terbaru. */
+/** Snapshot prediksi restock (run terbaru atau run riwayat tertentu). */
 export type PredictionSnapshot = {
+  /** Id sesi prediksi (prediction_runs); null untuk data lama sebelum fitur riwayat. */
+  runId: number | null;
   generatedAt: string | null;
   model: PredictionModelInfo;
   evaluation: PredictionEvaluation | null;
@@ -81,4 +83,22 @@ export type PredictionFilters = {
   priority?: PriorityLevel;
   storeId?: number;
   productId?: number;
+  /** Bila diisi, ambil snapshot dari run riwayat tertentu (bukan yang terbaru). */
+  runId?: number;
+};
+
+/** Ringkasan satu sesi prediksi untuk halaman riwayat. */
+export type PredictionRunSummary = {
+  id: number;
+  generatedAt: string;
+  triggeredByName: string | null;
+  triggerSource: string;
+  mae: number | null;
+  holdoutWeekNumber: number | null;
+  evaluationSamples: number | null;
+  totalPredictions: number;
+  priorityCounts: PriorityCounts;
+  totalRecommendedRestock: number;
+  totalPredictedDemand: number;
+  outOfStockCount: number;
 };

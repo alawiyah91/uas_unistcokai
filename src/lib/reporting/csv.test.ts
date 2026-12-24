@@ -39,6 +39,7 @@ describe("toCsv", () => {
 });
 
 const predictionSnapshot: PredictionSnapshot = {
+  runId: 1,
   generatedAt: "2026-12-21T11:00:00.000Z",
   model: { name: "WMA", window: 8, weights: [8, 7, 6, 5, 4, 3, 2, 1], minHistoryWeeks: 4 },
   evaluation: null,
@@ -113,11 +114,12 @@ const routeFixture: VisitRouteItem = {
       items: [
         { id: 1, productId: 1, skuCode: "UNV-LF-085", productName: "Lifebuoy Sabun Mandi Batang 85g", category: "Personal Care", actualStock: 2, orderQuantity: 24, recordedAt: "2026-12-21T03:00:00.000Z" },
       ],
+      logs: [],
     },
     {
       id: 2, visitOrder: 2, storeId: 1, storeCode: "STR-001", storeName: "Warung Bu Made", address: "Jl. Raya Sesetan No. 152",
       latitude: -8.6938, longitude: 115.2142, distanceFromPrevKm: 0.87, isVisited: false, notes: null,
-      storePriority: "tinggi", priorityCounts: { tinggi: 2, sedang: 1, rendah: 3 }, items: [],
+      storePriority: "tinggi", priorityCounts: { tinggi: 2, sedang: 1, rendah: 3 }, items: [], logs: [],
     },
   ],
 };

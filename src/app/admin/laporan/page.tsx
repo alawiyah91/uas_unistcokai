@@ -6,6 +6,7 @@ import {
   Circle,
   Download,
   FileSpreadsheet,
+  History,
   MapPin,
   Route as RouteIcon,
   TriangleAlert,
@@ -20,6 +21,7 @@ import {
   type RouteStatus,
 } from "@/lib/constants";
 import { parseDateOnly, toDateOnlyString } from "@/lib/dates";
+import { getActivityHistory } from "@/lib/reporting/history";
 import { getReportData } from "@/lib/reporting/service";
 import {
   cn,
@@ -59,10 +61,13 @@ export default async function LaporanPage({ searchParams }: LaporanPageProps) {
     rawStatus && isRouteStatus(rawStatus) ? rawStatus : undefined;
   const invalidDate = rawTanggal !== "" && parsedDate === null;
 
-  const report = await getReportData({
-    routeDate: parsedDate ?? undefined,
-    status,
-  });
+  const [report, activityHistory] = await Promise.all([
+    getReportData({
+      routeDate: parsedDate ?? undefined,
+      status,
+    }),
+    getActivityHistory(20),
+  ]);
 
   const { snapshot, routes } = report;
   const hasPredictions =
@@ -669,6 +674,85 @@ export default async function LaporanPage({ searchParams }: LaporanPageProps) {
             </article>
           );
         })}
+      </section>
+
+      {/* 4. Riwayat aktivitas */}
+      <section
+        aria-labelledby="tabel-aktivitas"
+        className="min-w-0 overflow-hidden rounded-3xl border border-slate-200/80 bg-white shadow-sm print:rounded-none print:border-0 print:shadow-none"
+      >
+        <div className="flex flex-wrap items-center justify-between gap-2 border-b border-slate-100 px-5 py-5 sm:px-6 print:border-0 print:px-0 print:pt-0 print:pb-2">
+          <div>
+            <h2
+              id="tabel-aktivitas"
+              className="flex items-center gap-3 text-base font-bold text-slate-900"
+            >
+              <span className="grid size-8 shrink-0 place-items-center rounded-lg bg-gradient-to-br from-brand-600 to-brand-400 text-xs font-extrabold text-white shadow-sm shadow-brand-600/25 print:size-5 print:text-[10px]">
+                4
+              </span>
+              4. Riwayat Aktivitas Terbaru
+            </h2>
+            <p className="mt-1 text-xs leading-relaxed text-slate-500 print:hidden">
+              Jejak audit pembaruan data (prediksi, rute, kunjungan) — tersimpan
+              permanen di tabel <code className="font-mono">activity_logs</code>.
+            </p>
+          </div>
+          <div className="flex items-center gap-2 print:hidden">
+            <span className="inline-flex items-center gap-1.5 rounded-full bg-slate-100 px-2.5 py-1 text-[11px] font-semibold text-slate-600">
+              <History className="size-3.5" aria-hidden="true" />
+              {activityHistory.length} aktivitas terbaru
+            </span>
+            <a
+              href="/api/reports/export?dataset=aktivitas"
+              className="inline-flex items-center gap-1.5 rounded-lg border border-slate-200 bg-white px-2.5 py-1.5 text-[11px] font-semibold text-slate-700 shadow-sm transition hover:border-brand-300 hover:bg-brand-50 hover:text-brand-700"
+            >
+              <Download className="size-3" aria-hidden="true" />
+              CSV Aktivitas
+            </a>
+          </div>
+        </div>
+
+        {activityHistory.length > 0 ? (
+          <div className="overflow-x-auto print:overflow-visible">
+            <table className="w-full min-w-[760px] text-left text-xs print:min-w-0 print:text-[10px]">
+              <thead className="bg-slate-50 text-[10px] font-semibold tracking-wide text-slate-500 uppercase print:bg-white">
+                <tr>
+                  <th scope="col" className="px-5 py-2.5 sm:px-6 print:px-1.5">Waktu</th>
+                  <th scope="col" className="px-3 py-2.5 print:px-1.5">Pelaku</th>
+                  <th scope="col" className="px-3 py-2.5 print:px-1.5">Aksi</th>
+                  <th scope="col" className="px-5 py-2.5 sm:px-6 print:px-1.5">Ringkasan</th>
+                </tr>
+              </thead>
+              <tbody>
+                {activityHistory.map((log) => (
+                  <tr
+                    key={log.id}
+                    className="border-t border-slate-100 align-top transition-colors hover:bg-brand-50/40 print:break-inside-avoid print:hover:bg-transparent"
+                  >
+                    <td className="px-5 py-2.5 whitespace-nowrap text-slate-500 sm:px-6 print:px-1.5 print:py-1">
+                      {formatDateTimeWita(log.createdAt)}
+                    </td>
+                    <td className="px-3 py-2.5 font-medium text-slate-700 print:px-1.5 print:py-1">
+                      {log.actorName}
+                    </td>
+                    <td className="px-3 py-2.5 print:px-1.5 print:py-1">
+                      <span className="rounded-full bg-slate-100 px-2 py-0.5 font-mono text-[10px] text-slate-600">
+                        {log.action}
+                      </span>
+                    </td>
+                    <td className="px-5 py-2.5 leading-relaxed text-slate-700 sm:px-6 print:px-1.5 print:py-1">
+                      {log.summary}
+                    </td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+        ) : (
+          <p className="px-6 pb-8 text-center text-sm text-slate-500">
+            Belum ada aktivitas tercatat.
+          </p>
+        )}
       </section>
 
       <p className="hidden text-center text-[10px] text-slate-500 print:block">

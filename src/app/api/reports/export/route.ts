@@ -4,23 +4,41 @@ import { parsePositiveIntParam } from "@/lib/api/request";
 import { apiError } from "@/lib/api/response";
 import { requireAdmin } from "@/lib/auth/admin";
 import {
-  ALL_ROUTE_STATUSES,
+  ALL_STORED_ROUTE_STATUSES,
   isRouteStatus,
   type RouteStatus,
 } from "@/lib/constants";
 import { getTodayDateInTimeZone, parseDateOnly, toDateOnlyString } from "@/lib/dates";
-import { buildPredictionCsv, buildRouteCsv } from "@/lib/reporting/csv";
+import { getLatestPredictionSnapshot } from "@/lib/forecasting/service";
+import {
+  buildActivityCsv,
+  buildPredictionCsv,
+  buildRouteCsv,
+} from "@/lib/reporting/csv";
+import { getActivityHistory } from "@/lib/reporting/history";
 import { getReportData } from "@/lib/reporting/service";
 
+const DATASETS = ["prediksi", "rute", "aktivitas"] as const;
+
+function csvResponse(csv: string, filename: string): NextResponse {
+  return new NextResponse(csv, {
+    status: 200,
+    headers: {
+      "Content-Type": "text/csv; charset=utf-8",
+      "Content-Disposition": `attachment; filename="${filename}"`,
+      "Cache-Control": "no-store",
+    },
+  });
+}
+
 /**
- * GET /api/reports/export?dataset=prediksi|rute  (F-07, khusus Admin)
+ * GET /api/reports/export?dataset=prediksi|rute|aktivitas  (F-07, khusus Admin)
  *
- * - dataset=prediksi : CSV seluruh baris prediksi restock terbaru.
- * - dataset=rute     : CSV rute kunjungan + hasil pencatatan kunjungan
- *                      (satu baris per perhentian). Filter opsional:
- *                      routeDate (YYYY-MM-DD), status, salesId.
- *
- * Respons: file CSV (UTF-8 dengan BOM) sebagai attachment.
+ * - dataset=prediksi  : CSV prediksi restock terbaru; tambahkan `runId` untuk
+ *                       mengunduh hasil sesi prediksi lama dari riwayat.
+ * - dataset=rute      : CSV rute kunjungan + pencatatan kunjungan (satu baris
+ *                       per perhentian). Filter: routeDate, status, salesId.
+ * - dataset=aktivitas : CSV jejak audit activity_logs (semua pembaruan data).
  */
 export async function GET(request: NextRequest) {
   await connection();
@@ -31,19 +49,55 @@ export async function GET(request: NextRequest) {
   const { searchParams } = request.nextUrl;
   const dataset = searchParams.get("dataset")?.trim().toLowerCase() ?? "";
 
-  if (dataset !== "prediksi" && dataset !== "rute") {
+  if (!(DATASETS as readonly string[]).includes(dataset)) {
     return apiError(
       "BAD_REQUEST",
-      'Parameter "dataset" wajib diisi dengan "prediksi" atau "rute".',
+      'Parameter "dataset" wajib diisi dengan "prediksi", "rute", atau "aktivitas".',
       400,
     );
   }
 
-  let routeDate: Date | undefined;
-  let status: RouteStatus | undefined;
-  let salesId: number | undefined;
+  const today = toDateOnlyString(getTodayDateInTimeZone("Asia/Makassar"));
 
-  if (dataset === "rute") {
+  try {
+    if (dataset === "prediksi") {
+      const runId = parsePositiveIntParam(searchParams.get("runId"));
+      if (runId === null) {
+        return apiError(
+          "BAD_REQUEST",
+          'Parameter "runId" harus berupa bilangan bulat positif.',
+          400,
+        );
+      }
+
+      const snapshot = await getLatestPredictionSnapshot(
+        runId !== undefined ? { runId } : {},
+      );
+      if (snapshot.generatedAt === null) {
+        return apiError(
+          "NOT_FOUND",
+          runId !== undefined
+            ? `Run prediksi dengan id ${runId} tidak ditemukan.`
+            : "Belum ada hasil prediksi restock.",
+          404,
+        );
+      }
+
+      return csvResponse(
+        buildPredictionCsv(snapshot),
+        `unistock-prediksi-${runId !== undefined ? `run${runId}-` : ""}${today}.csv`,
+      );
+    }
+
+    if (dataset === "aktivitas") {
+      const logs = await getActivityHistory(500);
+      return csvResponse(buildActivityCsv(logs), `unistock-aktivitas-${today}.csv`);
+    }
+
+    // dataset === "rute"
+    let routeDate: Date | undefined;
+    let status: RouteStatus | undefined;
+
     const routeDateParam = searchParams.get("routeDate")?.trim() ?? "";
     if (routeDateParam !== "") {
       const parsedDate = parseDateOnly(routeDateParam);
@@ -62,47 +116,28 @@ export async function GET(request: NextRequest) {
       if (!isRouteStatus(statusParam)) {
         return apiError(
           "BAD_REQUEST",
-          `Parameter "status" harus salah satu dari: ${ALL_ROUTE_STATUSES.join(", ")}.`,
+          `Parameter "status" harus salah satu dari: ${ALL_STORED_ROUTE_STATUSES.join(", ")}.`,
           400,
         );
       }
       status = statusParam;
     }
 
-    const parsedSalesId = parsePositiveIntParam(searchParams.get("salesId"));
-    if (parsedSalesId === null) {
+    const salesId = parsePositiveIntParam(searchParams.get("salesId"));
+    if (salesId === null) {
       return apiError(
         "BAD_REQUEST",
         'Parameter "salesId" harus berupa bilangan bulat positif.',
         400,
       );
     }
-    salesId = parsedSalesId;
-  }
 
-  try {
     const report = await getReportData({ routeDate, status, salesId });
-    const today = toDateOnlyString(getTodayDateInTimeZone("Asia/Makassar"));
 
-    let csv: string;
-    let filename: string;
-
-    if (dataset === "prediksi") {
-      csv = buildPredictionCsv(report.snapshot);
-      filename = `unistock-prediksi-${today}.csv`;
-    } else {
-      csv = buildRouteCsv(report.routes);
-      filename = `unistock-rute-${routeDate ? toDateOnlyString(routeDate) : today}.csv`;
-    }
-
-    return new NextResponse(csv, {
-      status: 200,
-      headers: {
-        "Content-Type": "text/csv; charset=utf-8",
-        "Content-Disposition": `attachment; filename="${filename}"`,
-        "Cache-Control": "no-store",
-      },
-    });
+    return csvResponse(
+      buildRouteCsv(report.routes),
+      `unistock-rute-${routeDate ? toDateOnlyString(routeDate) : today}.csv`,
+    );
   } catch (error) {
     console.error("[UniStock AI] Gagal membuat ekspor CSV:", error);
     return apiError("INTERNAL_ERROR", "Gagal membuat file CSV.", 500);

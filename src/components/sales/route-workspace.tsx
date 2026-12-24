@@ -7,6 +7,7 @@ import {
   Circle,
   ClipboardCheck,
   Clock,
+  History,
   LoaderCircle,
   MapPin,
   Navigation,
@@ -28,6 +29,7 @@ import type { VisitRouteItem, VisitRouteStopItem } from "@/lib/routing/types";
 import {
   cn,
   formatDateOnly,
+  formatDateTimeWita,
   formatDuration,
   formatNumber,
   formatRupiah,
@@ -388,6 +390,18 @@ export function RouteWorkspace({ route, stopProducts }: RouteWorkspaceProps) {
                       {stop.notes ? (
                         <p className="mt-2 rounded-lg bg-amber-50 px-2.5 py-1.5 text-[11px] leading-relaxed text-amber-900 ring-1 ring-amber-500/10">
                           <span className="font-semibold">Catatan:</span> {stop.notes}
+                        </p>
+                      ) : null}
+
+                      {stop.logs.length > 0 ? (
+                        <p className="mt-2 flex items-start gap-1.5 text-[11px] leading-relaxed text-slate-400">
+                          <History className="mt-0.5 size-3 shrink-0" aria-hidden="true" />
+                          <span>
+                            {stop.logs.length} pembaruan tercatat · terakhir{" "}
+                            {formatDateTimeWita(stop.logs[0].createdAt)}
+                            {stop.logs[0].userName ? ` oleh ${stop.logs[0].userName}` : ""}
+                            {" "}— riwayat lengkap tersimpan.
+                          </span>
                         </p>
                       ) : null}
 

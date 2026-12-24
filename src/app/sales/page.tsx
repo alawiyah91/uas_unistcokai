@@ -37,6 +37,7 @@ const STATUS_WEIGHT: Record<RouteStatus, number> = {
   completed: 3,
   in_progress: 2,
   planned: 1,
+  replaced: 0,
 };
 
 function addDays(dateOnly: string, delta: number): string {

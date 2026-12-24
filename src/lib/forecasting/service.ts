@@ -1,3 +1,4 @@
+import { logActivity, type ActivityActor } from "../activity/logger";
 import {
   ALL_PRIORITY_LEVELS,
   FORECAST,
@@ -10,6 +11,7 @@ import type {
   PredictionEvaluation,
   PredictionFilters,
   PredictionModelInfo,
+  PredictionRunSummary,
   PredictionSnapshot,
   PredictionSummary,
   PriorityCounts,
@@ -60,8 +62,17 @@ export type SkippedCombination = {
 };
 
 export type GeneratePredictionsResult = {
+  /** Snapshot run yang baru saja dibuat. */
   snapshot: PredictionSnapshot;
+  /** Id sesi prediksi (prediction_runs) yang baru dibuat. */
+  runId: number;
   skipped: SkippedCombination[];
+};
+
+export type GeneratePredictionsOptions = {
+  now?: Date;
+  /** Pelaku yang memicu prediksi (user sesi atau API Admin) untuk jejak audit. */
+  actor?: ActivityActor;
 };
 
 type HistoryPoint = {
@@ -79,6 +90,9 @@ type PreparedPrediction = {
   priorityLevel: PriorityLevel;
   actualDemand: number;
   maeError: number;
+  holdoutWeekNumber: number;
+  holdoutRecordedAt: Date;
+  outOfStock: boolean;
 };
 
 function combinationKey(storeId: number, productId: number): string {
@@ -115,11 +129,14 @@ function buildEvaluationDescription(holdoutWeekNumber: number | null): string {
 
 /**
  * Menjalankan prediksi restock untuk semua kombinasi toko-produk yang memiliki
- * histori >= FORECAST.MIN_HISTORY_WEEKS, lalu menyimpannya sebagai snapshot
- * terbaru di tabel restock_predictions.
+ * histori >= FORECAST.MIN_HISTORY_WEEKS.
+ *
+ * Setiap eksekusi dibuat sebagai RUN BARU di `prediction_runs` dan baris
+ * prediksinya ditautkan lewat `restock_predictions.run_id`. Riwayat prediksi
+ * sebelumnya TIDAK dihapus, sehingga dapat ditelusuri kapan pun.
  */
 export async function generateRestockPredictions(
-  now: Date = new Date(),
+  options: GeneratePredictionsOptions = {},
 ): Promise<GeneratePredictionsResult> {
   const [stores, products, historyRows] = await Promise.all([
     prisma.store.findMany({ select: { id: true, storeCode: true } }),
@@ -241,6 +258,9 @@ export async function generateRestockPredictions(
       priorityLevel,
       actualDemand: backtest.actual,
       maeError,
+      holdoutWeekNumber: latest.weekNumber,
+      holdoutRecordedAt: latest.recordedAt,
+      outOfStock: latest.currentStock <= 0,
     });
   }
 
@@ -250,13 +270,62 @@ export async function generateRestockPredictions(
     );
   }
 
-  const generatedAt = now;
+  const generatedAt = options.now ?? new Date();
+  const actor = options.actor;
 
-  // Ganti snapshot lama secara atomik: tidak ada pembaca yang melihat tabel kosong.
-  await prisma.$transaction(async (tx) => {
-    await tx.restockPrediction.deleteMany();
+  // Ringkasan & evaluasi MAE dihitung lebih dulu agar ikut tersimpan di prediction_runs.
+  const priorityCounts = emptyPriorityCounts();
+  let totalRecommendedRestock = 0;
+  let totalPredictedDemand = 0;
+  let outOfStockCount = 0;
+
+  for (const prediction of prepared) {
+    priorityCounts[prediction.priorityLevel] += 1;
+    totalRecommendedRestock += prediction.recommendedRestock;
+    totalPredictedDemand += prediction.predictedDemand;
+    if (prediction.outOfStock) outOfStockCount += 1;
+  }
+
+  const holdoutTime = Math.max(
+    ...prepared.map((prediction) => prediction.holdoutRecordedAt.getTime()),
+  );
+  const holdoutPrediction = prepared.find(
+    (prediction) => prediction.holdoutRecordedAt.getTime() === holdoutTime,
+  );
+  const holdoutErrors = prepared
+    .filter((prediction) => prediction.holdoutRecordedAt.getTime() === holdoutTime)
+    .map((prediction) => prediction.maeError);
+  const rawMae = meanAbsoluteError(holdoutErrors);
+  const mae = rawMae === null ? null : roundTo(rawMae, 2);
+
+  const totalRecommended = roundTo(totalRecommendedRestock, 2);
+
+  // Simpan sebagai RUN BARU dalam satu transaksi.
+  // Riwayat prediksi sebelumnya tetap utuh di database (tidak ada deleteMany).
+  const runId = await prisma.$transaction(async (tx) => {
+    const run = await tx.predictionRun.create({
+      data: {
+        generatedAt,
+        triggeredBy: actor?.userId ?? null,
+        triggeredByName: actor?.userName ?? null,
+        triggerSource: actor?.userId ? "web" : "api",
+        mae,
+        holdoutWeekNumber: holdoutPrediction?.holdoutWeekNumber ?? null,
+        evaluationSamples: holdoutErrors.length,
+        totalPredictions: prepared.length,
+        priorityTinggi: priorityCounts.tinggi,
+        prioritySedang: priorityCounts.sedang,
+        priorityRendah: priorityCounts.rendah,
+        totalRecommendedRestock: totalRecommended,
+        totalPredictedDemand: roundTo(totalPredictedDemand, 2),
+        outOfStockCount,
+      },
+      select: { id: true },
+    });
+
     await tx.restockPrediction.createMany({
       data: prepared.map((prediction) => ({
+        runId: run.id,
         storeId: prediction.storeId,
         productId: prediction.productId,
         predictedDemand: prediction.predictedDemand,
@@ -267,11 +336,32 @@ export async function generateRestockPredictions(
         generatedAt,
       })),
     });
+
+    await logActivity(tx, {
+      actor,
+      action: "prediction.generate",
+      entityType: "prediction_run",
+      entityId: run.id,
+      summary: `Prediksi restock #${run.id} dijalankan: ${prepared.length} kombinasi · MAE ${mae === null ? "—" : mae.toFixed(2)} unit/minggu · prioritas ${priorityCounts.tinggi} tinggi / ${priorityCounts.sedang} sedang / ${priorityCounts.rendah} rendah`,
+      metadata: {
+        runId: run.id,
+        generatedAt: generatedAt.toISOString(),
+        mae,
+        holdoutWeekNumber: holdoutPrediction?.holdoutWeekNumber ?? null,
+        samples: holdoutErrors.length,
+        priorityCounts,
+        totalRecommendedRestock: totalRecommended,
+        totalPredictedDemand: roundTo(totalPredictedDemand, 2),
+        outOfStockCount,
+      },
+    });
+
+    return run.id;
   });
 
   const snapshot = await getLatestPredictionSnapshot();
 
-  return { snapshot, skipped };
+  return { snapshot, runId, skipped };
 }
 
 /**
@@ -287,8 +377,29 @@ export async function generateRestockPredictions(
 export async function getLatestPredictionSnapshot(
   filters: PredictionFilters = {},
 ): Promise<PredictionSnapshot> {
+  // Pilih run: runId tertentu (riwayat) atau run terbaru. Bila prediction_runs
+  // masih kosong (database lama sebelum fitur riwayat), pakai snapshot lama
+  // (run_id null) dengan generated_at terakhir.
+  const selectedRun =
+    filters.runId !== undefined
+      ? await prisma.predictionRun.findUnique({ where: { id: filters.runId } })
+      : await prisma.predictionRun.findFirst({ orderBy: { id: "desc" } });
+
+  const legacyLatest =
+    !selectedRun && filters.runId === undefined
+      ? await prisma.restockPrediction.findFirst({
+          orderBy: { generatedAt: "desc" },
+          select: { generatedAt: true },
+        })
+      : null;
+
   const [rows, historyRows] = await Promise.all([
     prisma.restockPrediction.findMany({
+      where: selectedRun
+        ? { runId: selectedRun.id }
+        : legacyLatest
+          ? { runId: null, generatedAt: legacyLatest.generatedAt }
+          : { id: -1 },
       include: {
         store: { select: { storeCode: true, name: true } },
         product: {
@@ -301,7 +412,7 @@ export async function getLatestPredictionSnapshot(
           },
         },
       },
-      orderBy: [{ generatedAt: "desc" }, { id: "asc" }],
+      orderBy: [{ id: "asc" }],
     }),
     prisma.salesHistory.findMany({
       select: {
@@ -347,6 +458,7 @@ export async function getLatestPredictionSnapshot(
 
   if (rows.length === 0) {
     return {
+      runId: selectedRun?.id ?? filters.runId ?? null,
       generatedAt: null,
       model: getModelInfo(),
       evaluation: null,
@@ -362,7 +474,8 @@ export async function getLatestPredictionSnapshot(
     };
   }
 
-  const generatedAt = rows[0].generatedAt;
+  const generatedAt =
+    selectedRun?.generatedAt ?? legacyLatest?.generatedAt ?? rows[0].generatedAt;
 
   const allItems: RestockPredictionItem[] = rows.map((row) => {
     const key = combinationKey(row.storeId, row.productId);
@@ -466,10 +579,38 @@ export async function getLatestPredictionSnapshot(
   );
 
   return {
+    runId: selectedRun?.id ?? null,
     generatedAt: generatedAt.toISOString(),
     model: getModelInfo(),
     evaluation,
     summary,
     predictions,
   };
+}
+
+/** Riwayat sesi prediksi restock (terbaru lebih dulu) untuk halaman riwayat Admin. */
+export async function listPredictionRuns(limit = 25): Promise<PredictionRunSummary[]> {
+  const runs = await prisma.predictionRun.findMany({
+    orderBy: { id: "desc" },
+    take: Math.min(Math.max(limit, 1), 100),
+  });
+
+  return runs.map((run) => ({
+    id: run.id,
+    generatedAt: run.generatedAt.toISOString(),
+    triggeredByName: run.triggeredByName,
+    triggerSource: run.triggerSource,
+    mae: run.mae,
+    holdoutWeekNumber: run.holdoutWeekNumber,
+    evaluationSamples: run.evaluationSamples,
+    totalPredictions: run.totalPredictions,
+    priorityCounts: {
+      tinggi: run.priorityTinggi,
+      sedang: run.prioritySedang,
+      rendah: run.priorityRendah,
+    },
+    totalRecommendedRestock: run.totalRecommendedRestock,
+    totalPredictedDemand: run.totalPredictedDemand,
+    outOfStockCount: run.outOfStockCount,
+  }));
 }

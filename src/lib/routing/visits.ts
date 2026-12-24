@@ -1,3 +1,4 @@
+import { logActivity, type ActivityActor } from "../activity/logger";
 import { ROUTE_STATUSES, type RouteStatus } from "../constants";
 import { prisma } from "../prisma";
 import { getVisitRouteById } from "./service";
@@ -9,7 +10,10 @@ import type { VisitRouteItem } from "./types";
  * Sales memperbarui sisa stok aktual di warung (stock opname), mencatat jumlah
  * barang yang dipesan untuk restock, memberi catatan, dan menandai kunjungan
  * selesai. Dampaknya:
- *   - `visit_stop_items` menyimpan stok aktual & order per produk,
+ *   - `visit_stop_items` menyimpan stok aktual & order per produk (kondisi terkini),
+ *   - `visit_stop_logs` menyimpan RIWAYAT setiap pembaruan (snapshot item,
+ *     catatan, status kunjungan, serta stok sales_history sebelum → sesudah),
+ *   - `activity_logs` mencatat aksi "visit.update" untuk jejak audit Admin,
  *   - `sales_history.current_stock` catatan terbaru toko-produk ikut diperbarui
  *     sehingga prediksi restock berikutnya memakai stok aktual,
  *   - `visit_route_stops.is_visited` / `notes` diperbarui,
@@ -28,6 +32,8 @@ export type RecordStopVisitInput = {
   items?: StopVisitItemInput[];
   notes?: string | null;
   isVisited?: boolean;
+  /** Pelaku pencatatan (user sesi) untuk riwayat & jejak audit. */
+  actor?: ActivityActor;
 };
 
 export type VisitRecordingErrorCode =
@@ -62,13 +68,13 @@ function isValidUnit(value: unknown): value is number {
 }
 
 /**
- * Menyimpan hasil kunjungan pada satu perhentian rute, lalu mengembalikan
- * rute lengkap yang sudah diperbarui.
+ * Menyimpan hasil kunjungan pada satu perhentian rute, mencatat riwayatnya
+ * (visit_stop_logs + activity_logs), lalu mengembalikan rute lengkap terbaru.
  */
 export async function recordStopVisit(
   input: RecordStopVisitInput,
 ): Promise<VisitRouteItem> {
-  const { routeId, stopId, items, notes, isVisited } = input;
+  const { routeId, stopId, items, notes, isVisited, actor } = input;
 
   if (items !== undefined) {
     if (!Array.isArray(items)) {
@@ -157,7 +163,14 @@ export async function recordStopVisit(
 
     const stop = await tx.visitRouteStop.findUnique({
       where: { id: stopId },
-      select: { id: true, routeId: true, storeId: true },
+      select: {
+        id: true,
+        routeId: true,
+        storeId: true,
+        isVisited: true,
+        notes: true,
+        store: { select: { storeCode: true, name: true } },
+      },
     });
     if (!stop || stop.routeId !== routeId) {
       throw new VisitRecordingError(
@@ -175,14 +188,22 @@ export async function recordStopVisit(
       );
     }
 
+    const stockChanges: Array<{
+      productId: number;
+      skuCode: string;
+      productName: string;
+      stockBefore: number | null;
+      stockAfter: number;
+    }> = [];
+
     if (items && items.length > 0) {
       const productIds = items.map((item) => item.productId);
       const knownProducts = await tx.product.findMany({
         where: { id: { in: productIds } },
-        select: { id: true },
+        select: { id: true, skuCode: true, name: true },
       });
-      const knownProductIds = new Set(knownProducts.map((product) => product.id));
-      const unknownProductIds = productIds.filter((id) => !knownProductIds.has(id));
+      const productById = new Map(knownProducts.map((product) => [product.id, product]));
+      const unknownProductIds = productIds.filter((id) => !productById.has(id));
       if (unknownProductIds.length > 0) {
         throw new VisitRecordingError(
           "BAD_REQUEST",
@@ -192,7 +213,9 @@ export async function recordStopVisit(
       }
 
       for (const item of items) {
-        // 1) Simpan / perbarui hasil stock opname & order produk di perhentian ini.
+        const product = productById.get(item.productId)!;
+
+        // 1) Simpan / perbarui kondisi terkini stok opname & order di perhentian ini.
         await tx.visitStopItem.upsert({
           where: {
             stopId_productId: { stopId, productId: item.productId },
@@ -210,12 +233,22 @@ export async function recordStopVisit(
           },
         });
 
-        // 2) Perbarui stok aktual pada catatan sales_history terbaru toko-produk ini.
+        // 2) Perbarui stok aktual pada catatan sales_history terbaru toko-produk ini,
+        //    sambil mencatat nilai sebelumnya untuk riwayat.
         const latestHistory = await tx.salesHistory.findFirst({
           where: { storeId: stop.storeId, productId: item.productId },
           orderBy: { recordedAt: "desc" },
-          select: { id: true },
+          select: { id: true, currentStock: true },
         });
+
+        stockChanges.push({
+          productId: item.productId,
+          skuCode: product.skuCode,
+          productName: product.name,
+          stockBefore: latestHistory?.currentStock ?? null,
+          stockAfter: item.actualStock,
+        });
+
         if (latestHistory) {
           await tx.salesHistory.update({
             where: { id: latestHistory.id },
@@ -233,6 +266,9 @@ export async function recordStopVisit(
     if (Object.keys(stopData).length > 0) {
       await tx.visitRouteStop.update({ where: { id: stopId }, data: stopData });
     }
+
+    const finalIsVisited = stopData.isVisited ?? stop.isVisited;
+    const finalNotes = stopData.notes !== undefined ? stopData.notes : stop.notes;
 
     // 4) Hitung ulang status rute berdasarkan progres seluruh perhentian.
     const stops = await tx.visitRouteStop.findMany({
@@ -258,6 +294,63 @@ export async function recordStopVisit(
         data: { status: nextStatus },
       });
     }
+
+    // 5) Simpan RIWAYAT pembaruan kunjungan (append-only) + jejak audit.
+    const finalItems = await tx.visitStopItem.findMany({
+      where: { stopId },
+      orderBy: { id: "asc" },
+      include: {
+        product: { select: { skuCode: true, name: true } },
+      },
+    });
+    const itemsSnapshot = finalItems.map((item) => ({
+      productId: item.productId,
+      skuCode: item.product.skuCode,
+      productName: item.product.name,
+      actualStock: item.actualStock,
+      orderQuantity: item.orderQuantity,
+    }));
+    const totalOrderUnits = itemsSnapshot.reduce(
+      (total, item) => total + item.orderQuantity,
+      0,
+    );
+
+    await tx.visitStopLog.create({
+      data: {
+        stopId,
+        routeId,
+        storeId: stop.storeId,
+        userId: actor?.userId ?? null,
+        userName: actor?.userName ?? null,
+        isVisited: finalIsVisited,
+        notes: finalNotes,
+        itemsJson: JSON.stringify(itemsSnapshot),
+        stockChanges:
+          stockChanges.length > 0 ? JSON.stringify(stockChanges) : null,
+      },
+    });
+
+    await logActivity(tx, {
+      actor,
+      action: "visit.update",
+      entityType: "visit_route_stop",
+      entityId: stopId,
+      summary: `Kunjungan ${stop.store.storeCode} ${stop.store.name} (rute #${routeId}) diperbarui: ${itemsSnapshot.length} produk · order ${totalOrderUnits} unit · ${finalIsVisited ? "ditandai selesai" : "belum selesai"}${nextStatus !== route.status ? ` · status rute → ${nextStatus}` : ""}`,
+      metadata: {
+        routeId,
+        stopId,
+        storeId: stop.storeId,
+        storeCode: stop.store.storeCode,
+        storeName: stop.store.name,
+        isVisitedBefore: stop.isVisited,
+        isVisitedAfter: finalIsVisited,
+        statusBefore: route.status,
+        statusAfter: nextStatus,
+        items: itemsSnapshot,
+        stockChanges,
+        notes: finalNotes,
+      },
+    });
   });
 
   const updatedRoute = await getVisitRouteById(routeId);

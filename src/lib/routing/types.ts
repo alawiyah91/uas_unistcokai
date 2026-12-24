@@ -25,6 +25,15 @@ export type VisitStopItemRecord = {
   recordedAt: string;
 };
 
+/** Ringkasan satu pembaruan kunjungan pada perhentian (dari visit_stop_logs). */
+export type VisitStopLogSummary = {
+  id: number;
+  createdAt: string;
+  userName: string | null;
+  isVisited: boolean;
+  notes: string | null;
+};
+
 /** Satu perhentian (toko) dalam rute kunjungan. */
 export type VisitRouteStopItem = {
   id: number;
@@ -45,6 +54,8 @@ export type VisitRouteStopItem = {
   priorityCounts: StorePriorityCounts;
   /** Hasil pencatatan stok aktual & order restock oleh sales (kosong bila belum dikunjungi). */
   items: VisitStopItemRecord[];
+  /** Riwayat pembaruan kunjungan terbaru (maks. 5) — riwayat lengkap ada di visit_stop_logs. */
+  logs: VisitStopLogSummary[];
 };
 
 /** Rute kunjungan lengkap: depot -> stops (visitOrder 1..n) -> depot. */
@@ -85,11 +96,16 @@ export type GenerateRouteInput = {
   routeDate?: Date;
   /** Waktu acuan untuk tanggal default (memudahkan pengujian). */
   now?: Date;
+  /** Pelaku (user sesi / API Admin) untuk jejak audit. */
+  actor?: { userId?: number | null; userName?: string | null; userRole?: string | null };
 };
 
 export type GeneratedRouteResult = {
   route: VisitRouteItem;
-  /** Id rute `planned` lama pada sales & tanggal yang sama yang diganti (bila ada). */
+  /**
+   * Id rute `planned` lama pada sales & tanggal yang sama yang diganti.
+   * Rute lama TIDAK dihapus — statusnya diarsipkan menjadi "replaced".
+   */
   replacedRouteIds: number[];
   /** Jumlah toko prioritas tinggi/sedang yang menjadi kandidat perhentian. */
   candidateStoreCount: number;

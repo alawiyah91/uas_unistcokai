@@ -65,6 +65,10 @@ const ROUTE_STATUS_STYLES: Record<RouteStatus, { badge: string; dot: string }> =
     badge: "bg-emerald-50 text-emerald-700 ring-emerald-600/15",
     dot: "bg-emerald-500",
   },
+  replaced: {
+    badge: "bg-slate-100 text-slate-500 ring-slate-400/15",
+    dot: "bg-slate-300",
+  },
 };
 
 /** Lencana status rute kunjungan. */
