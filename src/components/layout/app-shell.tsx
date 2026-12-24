@@ -2,7 +2,7 @@
 
 import { useState, type ReactNode } from "react";
 import Link from "next/link";
-import { usePathname, useRouter } from "next/navigation";
+import { usePathname } from "next/navigation";
 import {
   Database,
   FileText,
@@ -104,7 +104,6 @@ type AppShellProps = {
  */
 export function AppShell({ variant, user, children }: AppShellProps) {
   const pathname = usePathname();
-  const router = useRouter();
   const [mobileOpen, setMobileOpen] = useState(false);
   const [loggingOut, setLoggingOut] = useState(false);
 
@@ -120,15 +119,13 @@ export function AppShell({ variant, user, children }: AppShellProps) {
   const activeItem =
     navItems.find((item) => isActive(item)) ?? navItems[0];
 
-  async function handleLogout() {
+  function handleLogout() {
+    if (loggingOut) return;
     setLoggingOut(true);
-    try {
-      await fetch("/api/auth/logout", { method: "POST" });
-    } catch {
-      // Tetap arahkan ke halaman login meskipun request gagal.
-    }
-    router.replace("/login");
-    router.refresh();
+    // Logout satu langkah: server menghapus cookie sesi lalu langsung
+    // mengalihkan (HTTP 303) ke /login — tanpa menunggu fetch + navigasi
+    // client terpisah sehingga tidak ada jeda "loading" yang lama.
+    window.location.replace("/api/auth/logout");
   }
 
   const userCard = (

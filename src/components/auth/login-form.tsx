@@ -78,8 +78,9 @@ export function LoginForm() {
         typeof payload?.data?.redirectTo === "string"
           ? payload.data.redirectTo
           : "/";
+      // Cukup satu navigasi: replace() sudah memuat data RSC terbaru untuk
+      // ruang tujuan, jadi tidak perlu router.refresh() tambahan.
       router.replace(redirectTo);
-      router.refresh();
     } catch {
       setError("Tidak dapat terhubung ke server. Periksa koneksi Anda lalu coba lagi.");
       setSubmitting(false);
