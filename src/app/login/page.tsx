@@ -1,17 +1,13 @@
 import type { Metadata } from "next";
-import { redirect } from "next/navigation";
-import { connection } from "next/server";
 import { BrainCircuit, MapPinned, Route } from "lucide-react";
 
 import { Logo } from "@/components/brand/logo";
 import { LoginForm } from "@/components/auth/login-form";
-import {
-  getHomePathForRole,
-  getSessionUser,
-} from "@/lib/auth/session";
 
-// Halaman ini membaca sesi (cookie) saat request; boleh blocking (tanpa static shell).
-export const instant = false;
+// Halaman login sengaja STATIS (tanpa connection()/cookies) agar tersaji
+// instan dari cache/CDN — terutama setelah logout. Pengguna yang masih
+// memiliki sesi valid sudah diarahkan ke ruangnya oleh Proxy (src/proxy.ts)
+// sebelum halaman ini sempat dirender.
 
 export const metadata: Metadata = {
   title: "Masuk",
@@ -40,13 +36,8 @@ const HIGHLIGHTS = [
   },
 ] as const;
 
-/** Halaman login F-01 — satu pintu masuk, diarahkan sesuai peran pengguna. */
-export default async function LoginPage() {
-  await connection();
-
-  const user = await getSessionUser();
-  if (user) redirect(getHomePathForRole(user.role));
-
+/** Halaman login FR-01 — satu pintu masuk; pengalihan peran ditangani Proxy. */
+export default function LoginPage() {
   return (
     <main className="flex min-h-screen flex-col bg-slate-50 lg:grid lg:grid-cols-[1.05fr_1fr]">
       {/* Panel merek (desktop) */}
