@@ -39,6 +39,17 @@ export const instant = false;
 
 export const metadata: Metadata = { title: "Dashboard Analitik" };
 
+/**
+ * Format rupiah ringkas untuk kartu KPI agar nilai panjang tetap utuh di dalam
+ * kartu (mis. "Rp 42,27 jt"); nilai lengkap tetap ditampilkan di keterangan.
+ */
+function compactRupiah(value: number): string {
+  if (value >= 1_000_000_000) return `Rp ${formatNumber(value / 1_000_000_000, 2)} miliar`;
+  if (value >= 1_000_000) return `Rp ${formatNumber(value / 1_000_000, 2)} jt`;
+  if (value >= 1_000) return `Rp ${formatNumber(value / 1_000, 1)} rb`;
+  return formatRupiah(value);
+}
+
 /** Inisial singkat nama toko untuk avatar, mis. "Warung Bu Made" -> "WB". */
 function storeInitials(name: string): string {
   const words = name.replace(/^(Warung|Toko)\s+/i, "").split(/\s+/).filter(Boolean);
@@ -112,7 +123,7 @@ export default async function AdminDashboardPage() {
             </p>
           </div>
 
-          <div className="flex flex-col gap-2.5 sm:items-end">
+          <div className="flex w-full min-w-0 flex-col gap-2.5 sm:items-end xl:w-auto xl:max-w-md xl:shrink-0">
             {/* Sinkron otomatis: pembaruan dari Sales (kunjungan + forecast otomatis)
                 langsung tercermin tanpa reload manual. */}
             <AutoRefresh intervalMs={15000} />
@@ -141,7 +152,7 @@ export default async function AdminDashboardPage() {
       ) : null}
 
       {/* KPI utama (PRD bagian 9) */}
-      <div className="grid gap-4 sm:grid-cols-2 xl:grid-cols-5">
+      <div className="grid gap-4 sm:grid-cols-2 xl:grid-cols-3 2xl:grid-cols-5">
         <KpiCard
           label="Toko Berisiko Kritis"
           value={hasPredictions ? formatNumber(summary.criticalStoreCount) : "—"}
@@ -156,8 +167,12 @@ export default async function AdminDashboardPage() {
         />
         <KpiCard
           label="Estimasi Lost Sales Dicegah"
-          value={hasPredictions ? formatRupiah(summary.preventedLostSalesValue) : "—"}
-          hint="Nilai restock produk Kritis & Sedang (rekomendasi × harga satuan) yang dicegah kehabisan stok"
+          value={hasPredictions ? compactRupiah(summary.preventedLostSalesValue) : "—"}
+          hint={
+            hasPredictions
+              ? `Nilai restock produk Kritis & Sedang: ${formatRupiah(summary.preventedLostSalesValue)} (rekomendasi × harga satuan)`
+              : "Nilai restock produk Kritis & Sedang yang dicegah kehabisan stok"
+          }
           icon={ShieldCheck}
           tone="emerald"
         />
@@ -279,15 +294,15 @@ export default async function AdminDashboardPage() {
 
           {data.topActions.length > 0 ? (
             <div className="overflow-x-auto">
-              <table className="w-full min-w-[700px] text-left text-sm">
+              <table className="w-full min-w-[560px] text-left text-sm">
                 <thead className="bg-slate-50/80 text-[11px] font-semibold tracking-wide text-slate-500 uppercase">
                   <tr>
-                    <th scope="col" className="px-5 py-3 sm:px-6">Toko</th>
-                    <th scope="col" className="px-4 py-3">Produk</th>
-                    <th scope="col" className="px-4 py-3 text-right">Stok</th>
-                    <th scope="col" className="px-4 py-3 text-right">Prediksi</th>
-                    <th scope="col" className="px-4 py-3 text-right">Rekomendasi</th>
-                    <th scope="col" className="px-5 py-3 text-right sm:px-6">Prioritas</th>
+                    <th scope="col" className="px-4 py-3 sm:px-5">Toko</th>
+                    <th scope="col" className="px-3 py-3">Produk</th>
+                    <th scope="col" className="px-3 py-3 text-right">Stok</th>
+                    <th scope="col" className="px-3 py-3 text-right">Prediksi</th>
+                    <th scope="col" className="px-3 py-3 text-right">Rekomendasi</th>
+                    <th scope="col" className="px-4 py-3 text-right sm:px-5">Prioritas</th>
                   </tr>
                 </thead>
                 <tbody>
@@ -296,13 +311,13 @@ export default async function AdminDashboardPage() {
                       key={item.id}
                       className="border-t border-slate-100 transition-colors hover:bg-brand-50/40"
                     >
-                      <td className="px-5 py-3.5 sm:px-6">
-                        <div className="flex items-center gap-3">
-                          <span className="grid size-9 shrink-0 place-items-center rounded-xl bg-gradient-to-br from-brand-50 to-brand-100 text-[11px] font-bold text-brand-700 ring-1 ring-brand-600/10">
+                      <td className="px-4 py-3.5 sm:px-5">
+                        <div className="flex items-start gap-2.5">
+                          <span className="grid size-8 shrink-0 place-items-center rounded-xl bg-gradient-to-br from-brand-50 to-brand-100 text-[11px] font-bold text-brand-700 ring-1 ring-brand-600/10">
                             {storeInitials(item.storeName)}
                           </span>
                           <div className="min-w-0">
-                            <p className="font-semibold text-slate-900">
+                            <p className="leading-snug font-semibold break-words text-slate-900">
                               {item.storeName}
                             </p>
                             <p className="font-mono text-[11px] text-slate-400">
@@ -311,26 +326,26 @@ export default async function AdminDashboardPage() {
                           </div>
                         </div>
                       </td>
-                      <td className="px-4 py-3.5">
-                        <p className="font-medium text-slate-800">
+                      <td className="px-3 py-3.5">
+                        <p className="leading-snug font-medium break-words text-slate-800">
                           {item.productName}
                         </p>
                         <p className="font-mono text-[11px] text-slate-400">
                           {item.skuCode}
                         </p>
                       </td>
-                      <td className="px-4 py-3.5 text-right font-mono text-slate-600">
+                      <td className="px-3 py-3.5 text-right font-mono text-slate-600">
                         {formatNumber(item.currentStock)}
                       </td>
-                      <td className="px-4 py-3.5 text-right font-mono text-slate-600">
+                      <td className="px-3 py-3.5 text-right font-mono text-slate-600">
                         {formatNumber(item.predictedDemand, 1)}
                       </td>
-                      <td className="px-4 py-3.5 text-right">
-                        <span className="rounded-lg bg-brand-50 px-2 py-1 font-mono font-bold text-brand-700 ring-1 ring-brand-600/10">
+                      <td className="px-3 py-3.5 text-right">
+                        <span className="inline-block rounded-lg bg-brand-50 px-2 py-1 font-mono font-bold text-brand-700 ring-1 ring-brand-600/10">
                           {formatNumber(item.recommendedRestock, 1)}
                         </span>
                       </td>
-                      <td className="px-5 py-3.5 text-right sm:px-6">
+                      <td className="px-4 py-3.5 text-right sm:px-5">
                         <PriorityBadge level={item.priorityLevel} short />
                       </td>
                     </tr>
@@ -367,13 +382,13 @@ export default async function AdminDashboardPage() {
                   {outOfStockItems.slice(0, 5).map((item) => (
                     <li
                       key={item.id}
-                      className="flex items-center justify-between gap-3 py-3"
+                      className="flex items-start justify-between gap-3 py-3"
                     >
                       <div className="min-w-0">
-                        <p className="truncate text-sm font-semibold text-slate-800">
+                        <p className="text-sm leading-snug font-semibold break-words text-slate-800">
                           {shortProductName(item.productName)}
                         </p>
-                        <p className="truncate text-[11px] text-slate-500">
+                        <p className="mt-0.5 text-[11px] leading-snug break-words text-slate-500">
                           {item.storeCode} · {item.storeName}
                         </p>
                       </div>

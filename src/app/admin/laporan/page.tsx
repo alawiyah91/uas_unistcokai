@@ -337,7 +337,7 @@ export default async function LaporanPage({ searchParams }: LaporanPageProps) {
                 </dt>
                 <dd
                   className={cn(
-                    "mt-1 text-lg leading-tight font-extrabold tracking-tight print:text-base",
+                    "mt-1 text-lg leading-tight font-extrabold tracking-tight break-words print:text-base",
                     cell.className,
                   )}
                 >
@@ -505,7 +505,7 @@ export default async function LaporanPage({ searchParams }: LaporanPageProps) {
                   <dt className="text-[10px] font-semibold tracking-wide text-slate-500 uppercase">
                     {cell.label}
                   </dt>
-                  <dd className="mt-1 text-lg leading-tight font-extrabold tracking-tight text-slate-900 print:text-base">
+                  <dd className="mt-1 text-lg leading-tight font-extrabold tracking-tight break-words text-slate-900 print:text-base">
                     {cell.value}
                     <span className="ml-1 text-[11px] font-semibold text-slate-400">
                       {cell.unit}

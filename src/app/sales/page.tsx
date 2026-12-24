@@ -165,7 +165,7 @@ export default async function SalesPage({ searchParams }: SalesPageProps) {
 
         {/* Navigasi tanggal rute */}
         <div className="flex flex-col gap-2 sm:items-end">
-          <div className="flex items-center gap-2">
+          <div className="flex flex-wrap items-center gap-2">
             <Link
               href={`/sales?tanggal=${prevDateStr}`}
               aria-label="Hari sebelumnya"
@@ -173,7 +173,7 @@ export default async function SalesPage({ searchParams }: SalesPageProps) {
             >
               <ChevronLeft className="size-4.5" aria-hidden="true" />
             </Link>
-            <form method="get" className="flex items-center gap-2">
+            <form method="get" className="flex min-w-0 flex-wrap items-center gap-2">
               <label htmlFor="tanggal" className="sr-only">
                 Pilih tanggal rute
               </label>

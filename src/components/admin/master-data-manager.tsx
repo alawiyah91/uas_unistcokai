@@ -235,7 +235,7 @@ export function MasterDataManager({ initialData }: { initialData: MasterData }) 
       {tab === "stores" ? (
         <section className="overflow-hidden rounded-3xl border border-slate-200/80 bg-white shadow-sm">
           <div className="overflow-x-auto">
-            <table className="w-full min-w-[980px] text-left text-sm">
+            <table className="w-full min-w-[880px] text-left text-sm">
               <thead className="bg-slate-50/80 text-[11px] font-semibold tracking-wide text-slate-500 uppercase">
                 <tr>
                   <th scope="col" className="px-5 py-3">Toko</th>
@@ -254,7 +254,7 @@ export function MasterDataManager({ initialData }: { initialData: MasterData }) 
                     <td className="px-5 py-3.5">
                       <p className="font-semibold text-slate-900">{store.name}</p>
                       <p className="font-mono text-[11px] text-slate-400">{store.storeCode}</p>
-                      <p className="mt-0.5 max-w-[240px] truncate text-[11px] text-slate-500">{store.address}</p>
+                      <p className="mt-0.5 max-w-[320px] text-[11px] leading-snug break-words text-slate-500">{store.address}</p>
                     </td>
                     <td className="px-3 py-3.5 text-xs text-slate-600">{store.ownerName ?? "—"}</td>
                     <td className="px-3 py-3.5">
@@ -300,7 +300,7 @@ export function MasterDataManager({ initialData }: { initialData: MasterData }) 
       {tab === "products" ? (
         <section className="overflow-hidden rounded-3xl border border-slate-200/80 bg-white shadow-sm">
           <div className="overflow-x-auto">
-            <table className="w-full min-w-[900px] text-left text-sm">
+            <table className="w-full min-w-[860px] text-left text-sm">
               <thead className="bg-slate-50/80 text-[11px] font-semibold tracking-wide text-slate-500 uppercase">
                 <tr>
                   <th scope="col" className="px-5 py-3">SKU &amp; Produk</th>
@@ -356,7 +356,7 @@ export function MasterDataManager({ initialData }: { initialData: MasterData }) 
       {tab === "users" ? (
         <section className="overflow-hidden rounded-3xl border border-slate-200/80 bg-white shadow-sm">
           <div className="overflow-x-auto">
-            <table className="w-full min-w-[820px] text-left text-sm">
+            <table className="w-full min-w-[780px] text-left text-sm">
               <thead className="bg-slate-50/80 text-[11px] font-semibold tracking-wide text-slate-500 uppercase">
                 <tr>
                   <th scope="col" className="px-5 py-3">Nama &amp; Email</th>

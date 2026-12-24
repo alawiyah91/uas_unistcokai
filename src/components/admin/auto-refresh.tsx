@@ -44,7 +44,7 @@ export function AutoRefresh({ intervalMs = 15000 }: { intervalMs?: number }) {
 
   return (
     <span
-      className="inline-flex items-center gap-1.5 rounded-full border border-white/20 bg-white/10 px-3 py-1.5 text-[11px] font-semibold text-brand-50 backdrop-blur"
+      className="inline-flex max-w-full flex-wrap items-center justify-center gap-x-1.5 gap-y-0.5 rounded-full border border-white/20 bg-white/10 px-3 py-1.5 text-[11px] font-semibold text-brand-50 backdrop-blur"
       title={`Data dimuat ulang otomatis setiap ${Math.round(intervalMs / 1000)} detik`}
     >
       <span className="relative flex size-1.5" aria-hidden="true">

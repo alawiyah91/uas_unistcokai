@@ -172,13 +172,13 @@ export function RouteWorkspace({ route, stopProducts }: RouteWorkspaceProps) {
                 <RouteIcon className="size-4 text-accent-300" aria-hidden="true" />
                 Jarak optimal
               </dt>
-              <dd className="mt-2 text-[1.7rem] leading-none font-extrabold tracking-tight">
+              <dd className="text-figure mt-2 text-[1.7rem] leading-none font-bold">
                 {formatNumber(currentRoute.optimizedDistanceKm, 2)}
                 <span className="ml-1 text-xs font-semibold text-brand-50/70">km</span>
               </dd>
               <p className="mt-2 text-[11px] leading-relaxed text-brand-50/70">
-                Rute awal {formatNumber(currentRoute.initialDistanceKm, 2)} km
-                (urutan kode toko)
+                Rute statis {formatNumber(currentRoute.initialDistanceKm, 2)} km
+                (urutan alfabetis nama toko)
               </p>
             </div>
 
@@ -187,13 +187,13 @@ export function RouteWorkspace({ route, stopProducts }: RouteWorkspaceProps) {
                 <TrendingDown className="size-4 text-emerald-200" aria-hidden="true" />
                 Penghematan
               </dt>
-              <dd className="mt-2 text-[1.7rem] leading-none font-extrabold tracking-tight">
+              <dd className="text-figure mt-2 text-[1.7rem] leading-none font-bold">
                 {formatNumber(currentRoute.savingsPercent, 2)}
                 <span className="ml-1 text-xs font-semibold text-emerald-50/80">%</span>
               </dd>
               <p className="mt-2 text-[11px] leading-relaxed text-emerald-50/80">
-                Hemat {formatNumber(currentRoute.savingsKm, 2)} km · Nearest
-                Neighbor + Haversine
+                Hemat {formatNumber(currentRoute.savingsKm, 2)} km · Weighted
+                Nearest Neighbor + Haversine
               </p>
             </div>
 
@@ -202,7 +202,7 @@ export function RouteWorkspace({ route, stopProducts }: RouteWorkspaceProps) {
                 <Clock className="size-4 text-accent-300" aria-hidden="true" />
                 Estimasi durasi
               </dt>
-              <dd className="mt-2 text-[1.7rem] leading-none font-extrabold tracking-tight">
+              <dd className="text-figure mt-2 text-[1.7rem] leading-none font-bold">
                 {formatDuration(currentRoute.estimatedDurationMinutes)}
               </dd>
               <p className="mt-2 text-[11px] leading-relaxed text-brand-50/70">
@@ -277,7 +277,7 @@ export function RouteWorkspace({ route, stopProducts }: RouteWorkspaceProps) {
                 </p>
               </div>
             </div>
-            <div className="flex items-center gap-2 text-[11px] font-semibold text-slate-600">
+            <div className="flex flex-wrap items-center gap-2 text-[11px] font-semibold text-slate-600">
               <span className="inline-flex items-center gap-1.5 rounded-full bg-slate-100 px-2.5 py-1">
                 <span className="size-2.5 rounded-sm bg-slate-900" aria-hidden="true" />
                 Depot
@@ -332,7 +332,7 @@ export function RouteWorkspace({ route, stopProducts }: RouteWorkspaceProps) {
                 <p className="text-[10px] font-bold tracking-wider text-slate-400 uppercase">
                   Mulai · 0 km
                 </p>
-                <p className="truncate text-sm font-semibold">
+                <p className="text-sm leading-snug font-semibold break-words">
                   {currentRoute.depot.name}
                 </p>
               </div>
@@ -439,9 +439,9 @@ export function RouteWorkspace({ route, stopProducts }: RouteWorkspaceProps) {
                             {stop.items.map((item) => (
                               <li
                                 key={item.id}
-                                className="flex items-start justify-between gap-3 text-[11px]"
+                                className="flex flex-wrap items-start justify-between gap-x-3 gap-y-0.5 text-[11px]"
                               >
-                                <span className="min-w-0 truncate text-slate-600">
+                                <span className="min-w-0 leading-snug break-words text-slate-600">
                                   {item.productName}
                                 </span>
                                 <span className="shrink-0 font-mono text-slate-500">
@@ -527,7 +527,7 @@ export function RouteWorkspace({ route, stopProducts }: RouteWorkspaceProps) {
                   Kembali · {formatNumber(currentRoute.returnToDepotKm, 2)} km dari
                   stop terakhir
                 </p>
-                <p className="truncate text-sm font-semibold text-slate-700">
+                <p className="text-sm leading-snug font-semibold break-words text-slate-700">
                   {currentRoute.depot.name}
                 </p>
               </div>
@@ -719,7 +719,7 @@ function VisitModal({ routeId, stop, products, onClose, onSaved }: VisitModalPro
               </p>
               <h2
                 id="visit-modal-title"
-                className="mt-0.5 truncate text-lg font-extrabold tracking-tight text-slate-950"
+                className="mt-0.5 text-lg leading-snug font-extrabold tracking-tight break-words text-slate-950"
               >
                 {stop.storeName}
               </h2>

@@ -87,8 +87,8 @@ export function AdminActions({
   }
 
   return (
-    <div className="flex flex-col gap-2.5 sm:items-end">
-      <div className="flex flex-col gap-2.5 sm:flex-row">
+    <div className="flex min-w-0 flex-col gap-2.5 sm:items-end">
+      <div className="flex flex-col gap-2.5 sm:flex-row sm:flex-wrap sm:justify-end">
         <button
           type="button"
           onClick={() => run("predictions")}

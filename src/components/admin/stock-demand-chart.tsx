@@ -112,22 +112,29 @@ export function StockDemandChart({ chart }: { chart: DemandChartData }) {
       </div>
 
       {hasData ? (
-        <div className="mt-4 h-80 w-full">
+        <div className={cn("mt-4 w-full", mode === "product" ? "h-[23rem]" : "h-80")}>
           <ResponsiveContainer width="100%" height="100%">
+            {/* margin kiri/kanan cukup agar label sumbu-X (termasuk yang
+                dimiringkan pada mode per produk) tidak terpotong tepi SVG */}
             <BarChart
               data={data}
-              margin={{ top: 8, right: 8, left: -12, bottom: 4 }}
+              margin={{ top: 8, right: 18, left: mode === "product" ? 4 : -8, bottom: 4 }}
               barGap={3}
               barCategoryGap="22%"
             >
               <CartesianGrid strokeDasharray="3 3" vertical={false} stroke="#e2e8f0" />
+              {/* 15 produk: label sumbu-X dimiringkan agar semua nama produk terbaca
+                  dan tidak saling menimpa; mode per toko (kode 3 digit) tetap datar. */}
               <XAxis
                 dataKey="label"
                 tickLine={false}
                 axisLine={false}
                 interval={0}
-                tick={{ fontSize: 11, fill: "#64748b" }}
-                tickMargin={8}
+                angle={mode === "product" ? -35 : 0}
+                textAnchor={mode === "product" ? "end" : "middle"}
+                height={mode === "product" ? 72 : 30}
+                tick={{ fontSize: mode === "product" ? 10 : 11, fill: "#64748b" }}
+                tickMargin={mode === "product" ? 12 : 8}
               />
               <YAxis
                 tickLine={false}

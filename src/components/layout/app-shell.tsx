@@ -209,8 +209,9 @@ export function AppShell({ variant, user, children }: AppShellProps) {
 
   return (
     <div className="min-h-screen bg-slate-50 lg:flex">
-      {/* Sidebar desktop */}
-      <aside className="fixed inset-y-0 left-0 z-40 hidden w-72 flex-col overflow-hidden border-r border-slate-200/80 bg-white px-5 py-6 lg:flex print:hidden">
+      {/* Sidebar desktop — dapat digulir vertikal agar menu & kartu akun tidak
+          pernah terpotong pada layar pendek */}
+      <aside className="scrollbar-slim fixed inset-y-0 left-0 z-40 hidden w-72 flex-col overflow-x-hidden overflow-y-auto border-r border-slate-200/80 bg-white px-5 py-6 lg:flex print:hidden">
         {/* Dekorasi latar sidebar */}
         <div
           aria-hidden="true"
@@ -244,6 +245,9 @@ export function AppShell({ variant, user, children }: AppShellProps) {
         <div className="relative mt-auto space-y-3 pt-6">
           {tipCard}
           {userCard}
+          <p className="px-1 text-center text-[10px] font-medium text-slate-400">
+            UniStock AI · v2.0 · PRD aligned
+          </p>
         </div>
       </aside>
 
@@ -281,36 +285,37 @@ export function AppShell({ variant, user, children }: AppShellProps) {
         {mobileOpen ? (
           <div
             id="mobile-nav"
-            className="animate-rise border-b border-slate-200 bg-gradient-to-b from-brand-50/60 via-white to-white px-4 py-4 shadow-lg shadow-slate-950/5 lg:hidden print:hidden"
+            className="scrollbar-slim animate-rise max-h-[calc(100dvh-4rem)] overflow-y-auto border-b border-slate-200 bg-gradient-to-b from-brand-50/60 via-white to-white px-4 py-4 shadow-lg shadow-slate-950/5 lg:hidden print:hidden"
           >
             {renderNav(() => setMobileOpen(false))}
-            <div className="mt-4">{userCard}</div>
+            <div className="mt-4">{tipCard}</div>
+            <div className="mt-3">{userCard}</div>
           </div>
         ) : null}
 
         {/* Topbar desktop */}
-        <header className="sticky top-0 z-30 hidden h-16 items-center justify-between gap-4 border-b border-slate-200/70 bg-white/80 px-6 backdrop-blur-xl lg:flex xl:px-8 print:hidden">
-          <div className="flex min-w-0 items-center gap-3">
+        <header className="sticky top-0 z-30 hidden min-h-16 flex-wrap items-center justify-between gap-x-4 gap-y-2 border-b border-slate-200/70 bg-white/85 px-6 py-2.5 backdrop-blur-xl lg:flex xl:px-8 print:hidden">
+          <div className="flex min-w-0 flex-1 flex-wrap items-center gap-x-3 gap-y-1">
             <span className="grid size-8 shrink-0 place-items-center rounded-lg bg-brand-50 text-brand-600 ring-1 ring-brand-600/10">
               <activeItem.icon className="size-4" aria-hidden="true" />
             </span>
-            <p className="truncate text-sm font-semibold text-slate-800">
+            <p className="text-sm leading-snug font-semibold break-words text-slate-800">
               {activeItem.title}
             </p>
             <span className="text-slate-300" aria-hidden="true">
               /
             </span>
-            <p className="truncate text-xs font-medium text-slate-400">
+            <p className="text-xs leading-snug font-medium break-words text-slate-400">
               UniStock AI · {VARIANT_LABEL[variant]}
             </p>
           </div>
 
-          <div className="flex shrink-0 items-center gap-2">
-            <span className="inline-flex items-center gap-1.5 rounded-full bg-slate-100 px-3 py-1.5 text-[11px] font-semibold text-slate-600">
-              <MapPin className="size-3.5 text-brand-600" aria-hidden="true" />
+          <div className="flex shrink-0 flex-wrap items-center justify-end gap-2">
+            <span className="inline-flex items-center gap-1.5 rounded-full bg-slate-100 px-3 py-1.5 text-[11px] font-semibold whitespace-nowrap text-slate-600">
+              <MapPin className="size-3.5 shrink-0 text-brand-600" aria-hidden="true" />
               Denpasar Selatan · WITA
             </span>
-            <span className="inline-flex items-center gap-1.5 rounded-full bg-emerald-50 px-3 py-1.5 text-[11px] font-semibold text-emerald-700 ring-1 ring-emerald-600/10">
+            <span className="inline-flex items-center gap-1.5 rounded-full bg-emerald-50 px-3 py-1.5 text-[11px] font-semibold whitespace-nowrap text-emerald-700 ring-1 ring-emerald-600/10">
               <span className="relative flex size-1.5" aria-hidden="true">
                 <span className="absolute inline-flex size-full animate-ping rounded-full bg-emerald-400 opacity-70" />
                 <span className="relative inline-flex size-1.5 rounded-full bg-emerald-500" />

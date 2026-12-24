@@ -129,7 +129,7 @@ export function PrioritySummaryCard({
 
         {evaluation && evaluation.mae !== null ? (
           <>
-            <p className="relative mt-3 text-[2.1rem] leading-none font-extrabold tracking-tight">
+            <p className="text-figure relative mt-3 text-[2.1rem] leading-none font-bold">
               {evaluation.mape !== null ? formatNumber(evaluation.mape, 2) : "—"}
               <span className="ml-1.5 text-xs font-semibold text-slate-400">% MAPE</span>
             </p>

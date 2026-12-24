@@ -80,6 +80,19 @@ Kode: `src/lib/routing/nearest-neighbor.ts` (`weightedNearestNeighborOrder`) dan
 - **Ekspor**: `GET /api/reports/export?dataset=prediksi|rute|aktivitas|evaluasi` (+ `runId` untuk prediksi riwayat). CSV prediksi memuat Merek, Tanggal Prediksi, Risiko OOS, Days of Supply; CSV rute memuat Skor Urgensi, Status Kunjungan, Total Penjualan; CSV evaluasi memuat 750 sampel uji.
 - **Riwayat** (`/admin/riwayat`): tab prediksi menampilkan MAE/RMSE, MAPE, baseline MAE, dan penanda **otomatis**; aktivitas menampilkan aksi data master.
 
+### 0.8 Desain tampilan & tipografi (anti-teks-terpotong)
+
+- **Tipografi baru** (`src/app/layout.tsx` + `src/app/globals.css`): **Manrope** untuk teks antarmuka (body, tabel, form), **Space Grotesk** untuk judul/angka KPI/wordmark (`.font-display`, `.text-figure`), dan **JetBrains Mono** untuk kode toko, SKU, serta angka tabular. Heading otomatis memakai Space Grotesk dengan `text-wrap: balance`; fokus keyboard memakai cincin biru seragam; latar halaman memakai gradien biru sangat lembut.
+- **Kartu KPI**: angka utama memakai `text-figure` (tabular) dengan ukuran `clamp()` responsif dan boleh membungkus; nilai Rupiah panjang diringkas di kartu (mis. **Rp 42,27 jt**) dengan nilai lengkap di keterangan; grid KPI `2 → 3 → 5` kolom (sm → xl → 2xl) sehingga kartu tidak pernah sempit.
+- **Tidak ada teks tertutup/terpotong**:
+  - seluruh `truncate` pada teks informasi (nama toko/produk/depot, alamat, email, breadcrumb) diganti pembungkusan (`break-words`/`break-all`);
+  - banner `/admin/master`: 3 kartu statistik memakai lebar tetap `xl:w-[30rem]` dan turun baris di bawah `xl` sehingga tidak lagi terpotong tepi banner;
+  - grafik: label 15 produk di sumbu-X dimiringkan (35°) dengan tinggi area cukup; label minggu pada tren kategori tidak saling menimpa (`interval="preserveStartEnd"`); margin SVG diperlebar agar label terakhir tidak terpotong;
+  - tabel evaluasi (contoh tepat vs meleset) ditumpuk vertikal dan kolom tanggal disembunyikan di HP sehingga tidak perlu geser horizontal;
+  - sidebar desktop & menu mobile dapat digulir (tidak terpotong di layar pendek); topbar boleh membungkus;
+  - di layar desktop ≥ 1280px tidak ada tabel yang memerlukan scroll horizontal (dashboard, data master, riwayat, laporan).
+- **Audit otomatis** (`ui-clip-audit.mjs`, Chrome headless via CDP): 8 halaman utama × 6 lebar (1600, 1440, 1280, 1024, 768, 390) = **48/48 kombinasi bersih** — tidak ada teks terpotong leluhur ber-`overflow:hidden`, tidak ada teks keluar viewport, tidak ada overflow horizontal halaman, dan tidak ada tabel yang perlu digeser di desktop; modal kunjungan, modal data master, dan menu mobile juga bersih. Font terverifikasi termuat: `Manrope`, `Space Grotesk`, `JetBrains Mono`.
+
 ### 0.7 Verifikasi revisi PRD v2 (lokal)
 
 - `npm run typecheck`, `npm run lint`, `npm run build`, `npm test` — **66 unit test lulus** (termasuk `random-forest.test.ts`: fitur, RF, baseline LR, MAE/RMSE/MAPE).

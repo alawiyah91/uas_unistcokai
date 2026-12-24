@@ -75,9 +75,20 @@ export function CategorySalesChart({ trend }: { trend: CategorySalesTrend }) {
     <div className="mt-4">
       <div className="h-72 w-full">
         <ResponsiveContainer width="100%" height="100%">
-          <LineChart data={trend.rows} margin={{ top: 8, right: 12, left: -14, bottom: 4 }}>
+          {/* margin kanan cukup agar label minggu terakhir ("20 Des") tidak terpotong tepi SVG */}
+          <LineChart data={trend.rows} margin={{ top: 8, right: 26, left: -8, bottom: 4 }}>
             <CartesianGrid strokeDasharray="3 3" vertical={false} stroke="#e2e8f0" />
-            <XAxis dataKey="week" tickLine={false} axisLine={false} tick={{ fontSize: 11, fill: "#64748b" }} tickMargin={8} />
+            {/* 12 minggu pada kartu setengah lebar: Recharts menampilkan label
+                secukupnya (tanpa saling menimpa); semua minggu tetap ada di tooltip. */}
+            <XAxis
+              dataKey="week"
+              tickLine={false}
+              axisLine={false}
+              interval="preserveStartEnd"
+              minTickGap={12}
+              tick={{ fontSize: 10, fill: "#64748b" }}
+              tickMargin={8}
+            />
             <YAxis tickLine={false} axisLine={false} tick={{ fontSize: 11, fill: "#64748b" }} width={48} />
             <Tooltip content={<TrendTooltip />} />
             <Legend verticalAlign="bottom" iconType="circle" iconSize={8} wrapperStyle={{ fontSize: 12, paddingTop: 10 }} />

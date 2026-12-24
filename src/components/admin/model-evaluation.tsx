@@ -119,7 +119,7 @@ export function ModelEvaluation({ snapshot }: { snapshot: PredictionSnapshot }) 
                   <span className="ml-1.5 font-medium normal-case text-slate-400">{metric.full}</span>
                 </p>
               </div>
-              <p className="mt-1.5 text-2xl leading-none font-extrabold tracking-tight text-slate-950">
+              <p className="text-figure mt-1.5 text-2xl leading-none font-bold text-slate-950">
                 {metric.value !== null ? formatNumber(metric.value, 2) : "—"}
                 <span className="ml-1 text-xs font-semibold text-slate-400">
                   {metric.unit === "%" ? "%" : "unit"}
@@ -153,7 +153,10 @@ export function ModelEvaluation({ snapshot }: { snapshot: PredictionSnapshot }) 
       </p>
 
       {samples.length > 0 ? (
-        <div className="mt-5 grid gap-4 lg:grid-cols-2">
+        /* Ditumpuk vertikal (bukan berdampingan) agar setiap kolom tabel —
+           termasuk Tanggal, Aktual, Prediksi, dan Galat — terbaca utuh tanpa
+           perlu menggeser tabel ke samping. */
+        <div className="mt-5 grid gap-4">
           <SampleTable
             title="Contoh Prediksi Tepat (galat ≤ 15%)"
             tone="tepat"
@@ -199,14 +202,16 @@ function SampleTable({
           Tidak ada contoh pada kategori ini untuk data uji saat ini.
         </p>
       ) : (
+        /* Tanpa lebar minimum paksa: di layar HP kolom tanggal disembunyikan
+           sehingga seluruh teks lain tetap tampil utuh tanpa geser horizontal. */
         <div className="overflow-x-auto">
-          <table className="w-full min-w-[440px] text-left text-xs">
+          <table className="w-full text-left text-xs">
             <thead className="bg-slate-50 text-[10px] font-semibold tracking-wide text-slate-500 uppercase">
               <tr>
                 <th scope="col" className="px-3 py-2">Toko &amp; Produk</th>
-                <th scope="col" className="px-2 py-2">Tanggal</th>
-                <th scope="col" className="px-2 py-2 text-right">Aktual</th>
-                <th scope="col" className="px-2 py-2 text-right">Prediksi</th>
+                <th scope="col" className="hidden px-2 py-2 sm:table-cell">Tanggal</th>
+                <th scope="col" className="px-2 py-2 text-right whitespace-nowrap">Aktual</th>
+                <th scope="col" className="px-2 py-2 text-right whitespace-nowrap">Prediksi</th>
                 <th scope="col" className="px-3 py-2 text-right">Galat</th>
               </tr>
             </thead>
@@ -214,17 +219,17 @@ function SampleTable({
               {samples.map((sample) => (
                 <tr key={sample.id} className="border-t border-slate-100">
                   <td className="px-3 py-2">
-                    <p className="font-semibold text-slate-800">{sample.storeName}</p>
-                    <p className="text-[10px] text-slate-400">
+                    <p className="leading-snug font-semibold break-words text-slate-800">{sample.storeName}</p>
+                    <p className="text-[10px] leading-snug break-words text-slate-400">
                       {sample.storeCode} · {sample.productName}
                     </p>
                   </td>
-                  <td className="px-2 py-2 whitespace-nowrap text-slate-500">
+                  <td className="hidden px-2 py-2 whitespace-nowrap text-slate-500 sm:table-cell">
                     {formatDateOnly(sample.targetDate, { day: "numeric", month: "short" })}
                   </td>
                   <td className="px-2 py-2 text-right font-mono text-slate-700">{formatNumber(sample.actualDemand)}</td>
                   <td className="px-2 py-2 text-right font-mono font-semibold text-slate-900">{formatNumber(sample.predictedDemand, 2)}</td>
-                  <td className="px-3 py-2 text-right font-mono">
+                  <td className="px-3 py-2 text-right font-mono whitespace-nowrap">
                     <span className={tone === "tepat" ? "text-emerald-700" : "font-semibold text-rose-700"}>
                       {sample.percentageError !== null ? `${formatNumber(sample.percentageError, 1)}%` : `${formatNumber(sample.absError, 1)} u`}
                     </span>

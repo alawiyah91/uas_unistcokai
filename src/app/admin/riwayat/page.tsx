@@ -414,7 +414,7 @@ export default async function RiwayatPage({ searchParams }: RiwayatPageProps) {
             </p>
           ) : (
             <div className="overflow-x-auto">
-              <table className="w-full min-w-[940px] text-left text-sm">
+              <table className="w-full min-w-[900px] text-left text-sm">
                 <thead className="bg-slate-50/80 text-[11px] font-semibold tracking-wide text-slate-500 uppercase">
                   <tr>
                     <th scope="col" className="px-5 py-3 sm:px-6">Rute</th>

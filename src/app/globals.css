@@ -18,11 +18,19 @@
   --color-accent-400: #ffd43b;
   --color-accent-500: #f5c400;
   --color-accent-600: #d9a800;
+
+  /* Bayangan lembut khas kartu UniStock AI */
+  --shadow-soft:
+    0 1px 2px rgb(15 23 42 / 0.04), 0 10px 28px -14px rgb(15 23 42 / 0.14);
+  --shadow-lift:
+    0 2px 4px rgb(15 23 42 / 0.04), 0 22px 44px -18px rgb(29 47 137 / 0.28);
 }
 
 @theme inline {
-  --font-sans: var(--font-jakarta), ui-sans-serif, system-ui, -apple-system,
+  --font-sans: var(--font-manrope), ui-sans-serif, system-ui, -apple-system,
     "Segoe UI", sans-serif;
+  --font-display: var(--font-space-grotesk), var(--font-manrope), ui-sans-serif,
+    system-ui, -apple-system, "Segoe UI", sans-serif;
   --font-mono: var(--font-jetbrains), ui-monospace, SFMono-Regular, Menlo,
     Consolas, monospace;
 }
@@ -30,10 +38,41 @@
 @layer base {
   html {
     scroll-behavior: smooth;
+    text-size-adjust: 100%;
   }
 
   body {
     @apply bg-slate-50 font-sans text-slate-900 antialiased;
+    /* Latar halus: gradien biru sangat lembut di atas + pola titik tipis */
+    background-image:
+      radial-gradient(60rem 28rem at 85% -8rem, rgb(191 211 255 / 0.35), transparent 70%),
+      radial-gradient(40rem 22rem at -10% 0%, rgb(224 231 255 / 0.45), transparent 70%);
+    background-attachment: fixed;
+    font-feature-settings: "ss01" on, "cv11" on;
+  }
+
+  /* Judul memakai Space Grotesk agar hierarki visual lebih tegas */
+  h1,
+  h2,
+  h3,
+  h4 {
+    font-family: var(--font-display);
+    letter-spacing: -0.02em;
+    text-wrap: balance;
+  }
+
+  /* Angka monospace selalu rata kolom (tabular) */
+  code,
+  kbd,
+  samp,
+  pre {
+    font-variant-numeric: tabular-nums;
+  }
+
+  /* Cincin fokus seragam untuk semua elemen interaktif (aksesibilitas) */
+  :where(a, button, input, select, textarea, summary, [tabindex]):focus-visible {
+    outline: 2px solid var(--color-brand-500);
+    outline-offset: 2px;
   }
 
   ::selection {
@@ -48,6 +87,20 @@
     linear-gradient(to right, rgb(255 255 255 / 0.07) 1px, transparent 1px),
     linear-gradient(to bottom, rgb(255 255 255 / 0.07) 1px, transparent 1px);
   background-size: 40px 40px;
+}
+
+@utility bg-grid-slate {
+  background-image:
+    linear-gradient(to right, rgb(148 163 184 / 0.16) 1px, transparent 1px),
+    linear-gradient(to bottom, rgb(148 163 184 / 0.16) 1px, transparent 1px);
+  background-size: 28px 28px;
+}
+
+/* Angka besar (KPI, ringkasan) — Space Grotesk + lebar digit seragam */
+@utility text-figure {
+  font-family: var(--font-display);
+  font-variant-numeric: tabular-nums;
+  letter-spacing: -0.02em;
 }
 
 /* Animasi masuk halus untuk kartu/banner (dimatikan saat cetak & reduced motion) */
@@ -90,6 +143,26 @@
   }
 }
 
+/* Semua kontainer scroll horizontal: scrollbar tipis + tidak "membocor" ke halaman */
+.overflow-x-auto,
+.overflow-y-auto {
+  scrollbar-width: thin;
+  scrollbar-color: #cbd5e1 transparent;
+  overscroll-behavior: contain;
+}
+
+.overflow-x-auto::-webkit-scrollbar,
+.overflow-y-auto::-webkit-scrollbar {
+  width: 8px;
+  height: 8px;
+}
+
+.overflow-x-auto::-webkit-scrollbar-thumb,
+.overflow-y-auto::-webkit-scrollbar-thumb {
+  border-radius: 9999px;
+  background-color: #cbd5e1;
+}
+
 @media (prefers-reduced-motion: reduce) {
   .animate-rise,
   .animate-rise-slow {
@@ -129,6 +202,7 @@
   html,
   body {
     background: #ffffff !important;
+    background-image: none !important;
   }
 
   body {

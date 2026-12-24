@@ -27,14 +27,21 @@ const DEMO_ACCOUNTS: DemoAccount[] = [
     role: "Admin / Supervisor",
     email: "admin@unistock.id",
     password: "Admin@12345",
-    description: "Dashboard KPI, prediksi restock, rute, laporan & ekspor",
+    description: "Dashboard KPI, prediksi restock, rute, data master, laporan & ekspor",
     icon: ShieldCheck,
   },
   {
-    role: "Sales Lapangan",
+    role: "Sales Lapangan · Rute 1",
     email: "sales@unistock.id",
     password: "Sales@12345",
-    description: "Peta rute kunjungan, stok aktual & order restock",
+    description: "Peta rute wilayah Sesetan, Renon, Panjer & Sanur — stok fisik, terjual & order restock",
+    icon: UserRound,
+  },
+  {
+    role: "Sales Lapangan · Rute 2",
+    email: "sales2@unistock.id",
+    password: "Sales@12345",
+    description: "Akun sales kedua dengan rute terpisah: Pemogan, Pedungan, Sidakarya & Sanur Kauh",
     icon: UserRound,
   },
 ];
@@ -192,27 +199,30 @@ export function LoginForm() {
         </div>
 
         <div className="mt-4 grid gap-3 sm:grid-cols-2">
-          {DEMO_ACCOUNTS.map((account) => (
+          {DEMO_ACCOUNTS.map((account, index) => (
             <button
               key={account.email}
               type="button"
               onClick={() => fillDemoAccount(account)}
               disabled={submitting}
-              className="group rounded-2xl border border-slate-200 bg-white/90 p-4 text-left shadow-sm backdrop-blur transition duration-200 hover:-translate-y-0.5 hover:border-brand-300 hover:shadow-lg hover:shadow-brand-950/10 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-brand-600 disabled:opacity-60"
+              className={
+                "group min-w-0 rounded-2xl border border-slate-200 bg-white/90 p-4 text-left shadow-sm backdrop-blur transition duration-200 hover:-translate-y-0.5 hover:border-brand-300 hover:shadow-lg hover:shadow-brand-950/10 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-brand-600 disabled:opacity-60 " +
+                (index === DEMO_ACCOUNTS.length - 1 && DEMO_ACCOUNTS.length % 2 === 1 ? "sm:col-span-2" : "")
+              }
             >
-              <span className="flex items-center gap-2.5 text-sm font-bold text-slate-900">
+              <span className="flex flex-wrap items-center gap-2.5 text-sm leading-snug font-bold text-slate-900">
                 <span className="grid size-8 shrink-0 place-items-center rounded-lg bg-brand-50 text-brand-600 ring-1 ring-brand-600/10 transition-colors group-hover:bg-brand-600 group-hover:text-white">
                   <account.icon className="size-4" aria-hidden="true" />
                 </span>
                 {account.role}
               </span>
-              <span className="mt-2 block truncate font-mono text-[11px] text-slate-600">
+              <span className="mt-2 block font-mono text-[11px] leading-relaxed break-all text-slate-600">
                 {account.email}
               </span>
               <span className="mt-0.5 block font-mono text-[11px] text-slate-500">
                 {account.password}
               </span>
-              <span className="mt-2 block text-xs leading-relaxed text-slate-500">
+              <span className="mt-2 block text-xs leading-relaxed break-words text-slate-500">
                 {account.description}
               </span>
             </button>
