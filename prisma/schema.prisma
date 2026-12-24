@@ -13,6 +13,9 @@
 // ============================================================================
 
 generator client {
+  // Driver adapter (@prisma/adapter-libsql) untuk Turso/libSQL di Vercel sudah
+  // stabil di Prisma 6.19 — tidak perlu flag preview. SQLite lokal tetap
+  // memakai engine Prisma biasa.
   provider = "prisma-client-js"
 }
 

@@ -15,9 +15,10 @@
 import { existsSync } from "node:fs";
 import path from "node:path";
 
-import { PrismaClient, type Prisma, type User } from "@prisma/client";
+import type { Prisma, PrismaClient, User } from "@prisma/client";
 
 import { hashPassword } from "../src/lib/auth/password";
+import { createPrismaClient } from "../src/lib/prisma-client";
 import { formatDate, formatNumber, formatRupiah } from "../src/lib/utils";
 import { seedProducts } from "./seed/data/products";
 import { seedStores } from "./seed/data/stores";
@@ -213,7 +214,8 @@ function printSummary(
 async function main(): Promise<void> {
   loadEnvIfNeeded();
 
-  const prisma = new PrismaClient();
+  // Otomatis memakai Turso/libSQL bila TURSO_DATABASE_URL diisi, atau SQLite lokal.
+  const prisma = createPrismaClient({ log: ["error"] });
 
   try {
     console.log("Mengosongkan tabel lama...");
