@@ -114,6 +114,58 @@ Perintah ini menjalankan `scripts/share-public.ps1`: memastikan server lokal hid
 
 > **Keamanan:** alamat publik dapat dikunjungi siapa saja yang mengetahuinya. Semua halaman kecuali `/login` tetap terlindungi sesi (cookie otomatis bertanda `Secure` di HTTPS), tetapi akun demo di README ini bersifat publik — jangan gunakan untuk data sungguhan, dan hentikan tunnel setelah demo selesai.
 
+### Deploy ke Vercel (produksi) + database Turso
+
+Aplikasi produksi berjalan di **https://uas-unistcokai.vercel.app** (proyek Vercel `alawiyah91/uas-unistcokai`, terhubung ke repo GitHub ini).
+
+Karena filesystem Vercel bersifat sementara, database SQLite lokal (`prisma/dev.db`) tidak dapat dipakai di produksi. Produksi memakai **Turso Cloud (serverless SQLite)** yang dipasang lewat Vercel Marketplace:
+
+| Komponen | Keterangan |
+| --- | --- |
+| Runtime database | `src/lib/prisma-client.ts` → `createPrismaClient()` memakai `@prisma/adapter-libsql` (Turso) bila `TURSO_DATABASE_URL` tersedia; jika tidak, tetap SQLite lokal `file:./dev.db` |
+| Env Vercel (otomatis dari integrasi Turso) | `TURSO_DATABASE_URL`, `TURSO_AUTH_TOKEN` (Production, Preview, Development) |
+| Env Vercel (manual) | `AUTH_SECRET` (rahasia HMAC sesi), `ADMIN_API_KEY` (untuk endpoint Admin via curl/API) |
+| Skema remote | `prisma/migrations/*/migration.sql` diterapkan lewat `npm run db:turso` (`scripts/setup-remote-db.ts`) |
+| Data demo | `npx tsx prisma/seed.ts` dengan env Turso (10 toko, 6 produk, 480 histori, 2 akun) lalu `POST /api/predictions/generate` + `POST /api/routes/generate` |
+
+**Menyiapkan / mengisi ulang database produksi (Turso):**
+
+```powershell
+# 1. Ambil kredensial Turso dari Vercel ke .env.local (butuh login: npx vercel login)
+npx vercel env pull .env.local
+
+# 2. Muat TURSO_DATABASE_URL & TURSO_AUTH_TOKEN ke sesi PowerShell ini
+Get-Content .env.local | ForEach-Object {
+  if ($_ -match '^(TURSO_DATABASE_URL|TURSO_AUTH_TOKEN)=(.*)$') {
+    [Environment]::SetEnvironmentVariable($Matches[1], $Matches[2].Trim('"'), 'Process')
+  }
+}
+
+# 3. Terapkan migrasi (sekali) lalu seed data demo (mengosongkan tabel produksi!)
+npm run db:turso
+npx tsx prisma/seed.ts
+
+# 4. Hapus .env.local agar pengembangan lokal kembali memakai SQLite lokal (.env)
+Remove-Item .env.local
+```
+
+Setelah seeding, jalankan prediksi & rute untuk data produksi (dari dashboard Admin atau via API):
+
+```powershell
+$h = @{ "x-api-key" = "unistock-admin-local-key" }
+Invoke-RestMethod -Method Post -Uri https://uas-unistcokai.vercel.app/api/predictions/generate -Headers $h
+Invoke-RestMethod -Method Post -Uri https://uas-unistcokai.vercel.app/api/routes/generate -Headers $h
+```
+
+**Deploy ulang:**
+
+```powershell
+npx vercel --prod --yes     # deploy langsung dari folder proyek (butuh npx vercel login)
+# atau cukup: git push origin main  → deploy otomatis lewat integrasi Git Vercel
+```
+
+> **Penting:** `.env.local` hasil `vercel env pull` berisi `TURSO_*` yang menunjuk ke database **produksi**; bila dibiarkan, `npm run dev`/`npm run start` di komputer akan memakai database Turso, bukan SQLite lokal. Hapus `.env.local` setelah selesai mengelola database remote. `.env`, `.env.local`, dan `.vercel/` tidak di-commit.
+
 ### Akun demo
 
 | Peran | Nama | Email | Kata sandi |
@@ -135,7 +187,8 @@ Kata sandi disimpan di kolom `users.password_hash` sebagai hash bcrypt (prefix `
 | `npm run typecheck` | Pemeriksaan tipe TypeScript (`tsc --noEmit`) |
 | `npm test` | 54 unit test: model AI (WMA, MAE, Nearest Neighbor, Haversine), utilitas tanggal, pembentuk CSV laporan, dan tautan Google Maps |
 | `npm run db:setup` | Generate client + terapkan migrasi + seed (untuk pertama kali / clone baru) |
-| `npm run db:seed` | Isi ulang data dummy (mengosongkan semua tabel lebih dulu) |
+| `npm run db:seed` | Isi ulang data dummy (mengosongkan semua tabel lebih dulu; memakai Turso bila `TURSO_DATABASE_URL` diset) |
+| `npm run db:turso` | Terapkan file migrasi ke database Turso/libSQL remote (produksi Vercel) |
 | `npm run db:migrate` | Buat migrasi baru saat skema berubah (`-- --name nama_migrasi`) |
 | `npm run db:deploy` | Terapkan migrasi yang sudah ada tanpa membuat baru |
 | `npm run db:reset` | Reset database, terapkan ulang semua migrasi, lalu seed otomatis |
@@ -191,8 +244,10 @@ Kata sandi disimpan di kolom `users.password_hash` sebagai hash bcrypt (prefix `
 │     │                           # visits.ts (F-06), types.ts                    (F-05)
 │     ├─ reporting/               # service.ts (data dashboard/laporan), csv.ts + csv.test.ts (F-07)
 │     ├─ maps.ts + maps.test.ts   # buildGoogleMapsUrl: tautan navigasi/pencarian Google Maps
-│     ├─ prisma.ts, constants.ts, dates.ts, math.ts, utils.ts
+│     ├─ prisma.ts, prisma-client.ts  # singleton + factory SQLite lokal / Turso (Vercel)
+│     ├─ constants.ts, dates.ts, math.ts, utils.ts
 ├─ scripts/share-public.ps1       # npm run share: Cloudflare Quick Tunnel untuk akses dari perangkat mana pun
+├─ scripts/setup-remote-db.ts     # npm run db:turso: terapkan migrasi ke database Turso (produksi Vercel)
 ├─ .env.example                   # contoh DATABASE_URL, ADMIN_API_KEY, AUTH_SECRET (salin ke .env; .env di-ignore)
 ├─ next.config.ts                 # Cache Components + Partial Prefetching + Tailwind
 └─ package.json
