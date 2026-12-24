@@ -47,6 +47,17 @@ export type RouteSummary = {
   totalOrderUnits: number;
 };
 
+/** Data tren penjualan mingguan per kategori produk (FR-06). */
+export type CategorySalesTrend = {
+  /** Label minggu (mis. "12 Okt"), terurut lama → baru. */
+  weeks: string[];
+  categories: string[];
+  /** Setiap baris: { week: label, [kategori]: unit terjual }. */
+  rows: Array<Record<string, string | number>>;
+  /** Total unit terjual per kategori selama periode histori. */
+  totals: Array<{ category: string; units: number }>;
+};
+
 export type DashboardData = {
   storeCount: number;
   productCount: number;
@@ -55,6 +66,8 @@ export type DashboardData = {
   snapshot: PredictionSnapshot;
   hasPredictions: boolean;
   chart: DemandChartData;
+  /** Tren penjualan mingguan per kategori dari sales_history. */
+  categoryTrend: CategorySalesTrend;
   /** Kombinasi toko-produk dengan stok saat ini habis (0 unit). */
   outOfStockItems: RestockPredictionItem[];
   /** Produk prioritas tinggi/sedang untuk tabel aksi cepat (maks. 8). */
@@ -192,6 +205,70 @@ export function summarizeRoutes(routes: readonly VisitRouteItem[]): RouteSummary
   return summary;
 }
 
+const WEEK_LABEL_FORMAT = new Intl.DateTimeFormat("id-ID", {
+  timeZone: "UTC",
+  day: "numeric",
+  month: "short",
+});
+
+/** Agregasi qty_sold per minggu × kategori produk dari histori penjualan. */
+export async function getCategorySalesTrend(): Promise<CategorySalesTrend> {
+  const history = await prisma.salesHistory.findMany({
+    select: {
+      recordedAt: true,
+      unitsSold: true,
+      product: { select: { category: true } },
+    },
+    orderBy: { recordedAt: "asc" },
+  });
+
+  const weekKeys = new Map<number, string>();
+  const categorySet = new Set<string>();
+  const cells = new Map<string, number>();
+  const totalsByCategory = new Map<string, number>();
+
+  for (const row of history) {
+    const category = row.product.category;
+    const weekKey = row.recordedAt.toISOString().slice(0, 10);
+    if (!weekKeys.has(row.recordedAt.getTime())) {
+      weekKeys.set(row.recordedAt.getTime(), row.recordedAt.toISOString());
+    }
+    categorySet.add(category);
+
+    const cellKey = `${weekKey}|${category}`;
+    cells.set(cellKey, (cells.get(cellKey) ?? 0) + row.unitsSold);
+    totalsByCategory.set(category, (totalsByCategory.get(category) ?? 0) + row.unitsSold);
+  }
+
+  const sortedWeekIsos = [...weekKeys.entries()]
+    .sort((a, b) => a[0] - b[0])
+    .map(([, iso]) => iso);
+  const categories = [...categorySet].sort((a, b) => a.localeCompare(b));
+  const weeks = sortedWeekIsos.map((iso) =>
+    WEEK_LABEL_FORMAT.format(new Date(iso)),
+  );
+
+  const rows: Array<Record<string, string | number>> = sortedWeekIsos.map((iso) => {
+    const weekKey = iso.slice(0, 10);
+    const row: Record<string, string | number> = {
+      week: WEEK_LABEL_FORMAT.format(new Date(iso)),
+    };
+    for (const category of categories) {
+      row[category] = cells.get(`${weekKey}|${category}`) ?? 0;
+    }
+    return row;
+  });
+
+  const totals = categories
+    .map((category) => ({
+      category,
+      units: totalsByCategory.get(category) ?? 0,
+    }))
+    .sort((a, b) => b.units - a.units);
+
+  return { weeks, categories, rows, totals };
+}
+
 /** Data lengkap dashboard analitik Admin. */
 export async function getDashboardData(): Promise<DashboardData> {
   const [
@@ -201,13 +278,15 @@ export async function getDashboardData(): Promise<DashboardData> {
     adminCount,
     snapshot,
     routes,
+    categoryTrend,
   ] = await Promise.all([
-    prisma.store.count(),
-    prisma.product.count(),
-    prisma.user.count({ where: { role: ROLES.SALES } }),
-    prisma.user.count({ where: { role: ROLES.ADMIN } }),
+    prisma.store.count({ where: { isActive: true } }),
+    prisma.product.count({ where: { isActive: true } }),
+    prisma.user.count({ where: { role: ROLES.SALES, isActive: true } }),
+    prisma.user.count({ where: { role: ROLES.ADMIN, isActive: true } }),
     getLatestPredictionSnapshot(),
     listVisitRoutes(),
+    getCategorySalesTrend(),
   ]);
 
   const items = snapshot.predictions;
@@ -231,6 +310,7 @@ export async function getDashboardData(): Promise<DashboardData> {
     snapshot,
     hasPredictions,
     chart: buildChartData(items),
+    categoryTrend,
     outOfStockItems,
     topActions,
     estimatedRestockValue: calculateEstimatedRestockValue(items),

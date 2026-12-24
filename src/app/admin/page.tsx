@@ -5,9 +5,11 @@ import {
   ArrowRight,
   ChartColumn,
   Gauge,
+  LineChart,
   ListFilter,
   PackageCheck,
   Route,
+  ShieldCheck,
   Sparkles,
   Store,
   TriangleAlert,
@@ -15,11 +17,14 @@ import {
 
 import { AdminActions } from "@/components/admin/admin-actions";
 import { AutoRefresh } from "@/components/admin/auto-refresh";
+import { CategorySalesChart } from "@/components/admin/category-sales-chart";
 import { KpiCard } from "@/components/admin/kpi-card";
+import { ModelEvaluation } from "@/components/admin/model-evaluation";
 import { PrioritySummaryCard } from "@/components/admin/priority-summary-card";
 import { StockDemandChart } from "@/components/admin/stock-demand-chart";
 import { PriorityBadge, RouteStatusBadge } from "@/components/ui/status-badge";
 import { getTodayDateInTimeZone, toDateOnlyString } from "@/lib/dates";
+import { FORECAST } from "@/lib/constants";
 import { getDashboardData, shortProductName } from "@/lib/reporting/service";
 import {
   cn,
@@ -56,8 +61,9 @@ export default async function AdminDashboardPage() {
     data.routes.find((route) => route.routeDate === todayStr) ?? null;
 
   const evaluation = snapshot.evaluation;
-  const maeValue =
-    evaluation && evaluation.mae !== null ? formatNumber(evaluation.mae, 2) : "—";
+  const summary = snapshot.summary;
+  const mapeValue =
+    evaluation && evaluation.mape !== null ? formatNumber(evaluation.mape, 2) : "—";
   const recentRoutes = data.routes.slice(0, 4);
   const outOfStockItems = data.outOfStockItems;
 
@@ -87,8 +93,15 @@ export default async function AdminDashboardPage() {
                   <span className="font-semibold text-white">
                     {formatDateTimeWita(snapshot.generatedAt)}
                   </span>{" "}
-                  untuk {data.storeCount} toko di Denpasar Selatan. Hari ini:{" "}
-                  {formatDateOnly(todayStr)}.
+                  oleh <span className="font-semibold text-white">{snapshot.model.name}</span>{" "}
+                  untuk {data.storeCount} toko × {data.productCount} SKU di Denpasar Selatan
+                  {snapshot.forecastDate ? (
+                    <>
+                      {" "}· target prediksi{" "}
+                      <span className="font-semibold text-white">{formatDateOnly(snapshot.forecastDate)}</span>
+                    </>
+                  ) : null}
+                  . Hari ini: {formatDateOnly(todayStr)}.
                 </>
               ) : (
                 <>
@@ -119,53 +132,66 @@ export default async function AdminDashboardPage() {
           <p className="leading-relaxed">
             <span className="font-semibold">Mulai dari sini:</span> klik{" "}
             <span className="font-semibold">&ldquo;Jalankan Prediksi&rdquo;</span>{" "}
-            di atas. Sistem akan menghitung Weighted Moving Average + MAE dari
-            data penjualan 8 minggu terakhir, lalu mengisi dashboard ini.
+            di atas. Sistem akan melatih {FORECAST.MODEL_NAME} dari histori{" "}
+            {FORECAST.MAX_HISTORY_WEEKS} minggu terakhir (lag {FORECAST.LAG_WEEKS} minggu +
+            musiman awal/akhir bulan &amp; hari raya), mengevaluasi MAE/RMSE/MAPE
+            pada 20% data uji, lalu mengisi dashboard ini.
           </p>
         </div>
       ) : null}
 
-      {/* KPI utama */}
-      <div className="grid gap-4 sm:grid-cols-2 xl:grid-cols-4">
+      {/* KPI utama (PRD bagian 9) */}
+      <div className="grid gap-4 sm:grid-cols-2 xl:grid-cols-5">
         <KpiCard
-          label="Jumlah Toko"
-          value={formatNumber(data.storeCount)}
-          unit="toko"
-          hint={`${data.salesUserCount} sales lapangan · ${data.productCount} SKU Unilever · Denpasar Selatan`}
-          icon={Store}
-          tone="brand"
-        />
-        <KpiCard
-          label="Produk Kritis (OOS)"
-          value={hasPredictions ? formatNumber(outOfStockItems.length) : "—"}
-          unit={hasPredictions ? "kombinasi" : undefined}
-          hint="Kombinasi toko × produk dengan stok saat ini 0 unit"
+          label="Toko Berisiko Kritis"
+          value={hasPredictions ? formatNumber(summary.criticalStoreCount) : "—"}
+          unit={hasPredictions ? "toko" : undefined}
+          hint={
+            hasPredictions
+              ? `${summary.priorityCounts.tinggi} kombinasi Kritis (stok < 2 hari penjualan) dari ${summary.totalPredictions} kombinasi`
+              : `${data.storeCount} toko · ${data.salesUserCount} sales · ${data.productCount} SKU`
+          }
           icon={TriangleAlert}
           tone="rose"
         />
         <KpiCard
-          label="Total Rekomendasi Restock"
-          value={
+          label="Estimasi Lost Sales Dicegah"
+          value={hasPredictions ? formatRupiah(summary.preventedLostSalesValue) : "—"}
+          hint="Nilai restock produk Kritis & Sedang (rekomendasi × harga satuan) yang dicegah kehabisan stok"
+          icon={ShieldCheck}
+          tone="emerald"
+        />
+        <KpiCard
+          label="Tingkat OOS"
+          value={hasPredictions && summary.oosRatePercent !== null ? formatNumber(summary.oosRatePercent, 2) : "—"}
+          unit={hasPredictions ? "%" : undefined}
+          hint={
             hasPredictions
-              ? formatNumber(snapshot.summary.totalRecommendedRestock, 1)
-              : "—"
+              ? `${summary.outOfStockCount} dari ${summary.totalPredictions} kombinasi stok 0 unit · target PRD ≤ 5%`
+              : "Persentase kombinasi toko × produk yang stoknya habis"
           }
+          icon={Store}
+          tone="brand"
+        />
+        <KpiCard
+          label="Total Rekomendasi Restock"
+          value={hasPredictions ? formatNumber(summary.totalRecommendedRestock, 1) : "—"}
           unit={hasPredictions ? "unit" : undefined}
           hint={
             hasPredictions
-              ? `Estimasi nilai restock ${formatRupiah(data.estimatedRestockValue)}`
+              ? `Estimasi nilai restock ${formatRupiah(data.estimatedRestockValue)} · ${data.salesUserCount} sales lapangan`
               : "Menunggu prediksi restock dijalankan"
           }
           icon={PackageCheck}
           tone="amber"
         />
         <KpiCard
-          label="Akurasi Model (MAE)"
-          value={maeValue}
-          unit={hasPredictions && evaluation?.mae !== null ? "unit/minggu" : undefined}
+          label="Akurasi Model (MAPE)"
+          value={mapeValue}
+          unit={hasPredictions && evaluation?.mape !== null ? "%" : undefined}
           hint={
             evaluation
-              ? `Holdout minggu ISO ${evaluation.holdoutWeekNumber ?? "—"} · ${evaluation.samples} sampel`
+              ? `${evaluation.modelName} · MAE ${evaluation.mae !== null ? formatNumber(evaluation.mae, 2) : "—"} · RMSE ${evaluation.rmse !== null ? formatNumber(evaluation.rmse, 2) : "—"} · ${evaluation.samples} sampel uji`
               : "Belum ada evaluasi model"
           }
           icon={Gauge}
@@ -197,6 +223,31 @@ export default async function AdminDashboardPage() {
           summary={snapshot.summary}
           evaluation={evaluation}
         />
+      </div>
+
+      {/* Tren penjualan per kategori + evaluasi model AI (FR-06 & PRD 6.1) */}
+      <div className="grid gap-4 xl:grid-cols-5">
+        <section className="min-w-0 rounded-3xl border border-slate-200/80 bg-white p-5 shadow-sm sm:p-6 xl:col-span-2">
+          <div className="flex items-start gap-3">
+            <span className="grid size-10 shrink-0 place-items-center rounded-xl bg-gradient-to-br from-emerald-500 to-emerald-400 text-white shadow-md shadow-emerald-500/25">
+              <LineChart className="size-5" aria-hidden="true" />
+            </span>
+            <div>
+              <h2 className="text-base font-bold text-slate-900">
+                Tren Penjualan per Kategori
+              </h2>
+              <p className="mt-1 text-xs leading-relaxed text-slate-500">
+                Total unit terjual (qty_sold) tiap minggu dari histori penjualan
+                per kategori produk Unilever.
+              </p>
+            </div>
+          </div>
+          <CategorySalesChart trend={data.categoryTrend} />
+        </section>
+
+        <div className="min-w-0 xl:col-span-3">
+          <ModelEvaluation snapshot={snapshot} />
+        </div>
       </div>
 
       {/* Tabel aksi restock + produk kritis + rute */}

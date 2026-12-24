@@ -6,8 +6,12 @@ import {
   PRIORITY_LEVELS,
   ROLES,
   ROUTE_STATUSES,
+  ROUTE_URGENCY,
+  STOP_STATUSES,
+  isStopStatus,
   type PriorityLevel,
   type RouteStatus,
+  type StopStatus,
 } from "../constants";
 import { getTodayDateInTimeZone, toDateOnlyString } from "../dates";
 import { roundTo } from "../math";
@@ -17,8 +21,8 @@ import {
   calculateRouteSavings,
   estimateRouteDurationMinutes,
   evaluateRoute,
-  nearestNeighborOrder,
-  type RouteStopPoint,
+  weightedNearestNeighborOrder,
+  type WeightedRouteStopPoint,
 } from "./nearest-neighbor";
 import type {
   GenerateRouteInput,
@@ -33,14 +37,15 @@ import type {
 /**
  * Layanan Fitur AI 2 — Optimasi Rute Kunjungan Sales.
  *
- * Alur (`generateVisitRoute`):
- *   1. Input: titik depot (DEPOT) + toko yang memiliki produk dengan
- *      priority_level "tinggi" atau "sedang" pada snapshot restock_predictions.
- *   2. Rute awal (baseline) = toko-toko tersebut dalam urutan default
- *      (kode toko menaik), dihitung jaraknya depot -> ... -> depot.
- *   3. Rute optimal = Nearest Neighbor Heuristic (TSP) memakai jarak
- *      permukaan bumi rumus Haversine (km).
- *   4. Bandingkan jarak awal vs optimal (selisih km & persentase penghematan).
+ * Alur (`generateVisitRoute`) — PRD 6.2:
+ *   1. Input: titik depot (DEPOT), toko yang memiliki produk berisiko "tinggi"
+ *      (Kritis) atau "sedang" pada snapshot restock_predictions TERBARU, dan
+ *      skor urgensi OOS tiap toko (bobot level risiko + bonus stok habis).
+ *   2. Rute awal/statis (baseline) = toko-toko tersebut dalam urutan alfabetis
+ *      nama toko, dihitung jaraknya depot -> ... -> depot.
+ *   3. Rute optimal = Weighted Nearest Neighbor Heuristic (Weighted VRP
+ *      sederhana) memakai jarak Haversine (km) dan bobot urgensi OOS.
+ *   4. Bandingkan jarak rute statis vs optimal (selisih km & % penghematan).
  *   5. Simpan ke visit_routes + visit_route_stops dalam satu transaksi.
  */
 
@@ -90,6 +95,7 @@ const routeDetailInclude = {
           id: true,
           storeCode: true,
           name: true,
+          tier: true,
           address: true,
           latitude: true,
           longitude: true,
@@ -129,10 +135,84 @@ type SalesUser = {
 type CandidateStore = {
   id: number;
   storeCode: string;
+  name: string;
   latitude: number;
   longitude: number;
   assignedSalesId: number | null;
+  /** Skor urgensi OOS toko dari snapshot prediksi terbaru. */
+  urgencyScore: number;
 };
+
+type ActivePrediction = {
+  storeId: number;
+  productId: number;
+  priorityLevel: string;
+  /** Hanya diisi oleh pemanggil yang menyertakan stok; dipakai untuk bonus OOS. */
+  currentStock?: number;
+};
+
+/**
+ * Ambil baris prediksi dari RUN TERBARU saja (bukan seluruh riwayat run),
+ * agar rute & prioritas toko selalu mengikuti hasil prediksi terkini.
+ */
+async function getActivePredictions(
+  includeStock = false,
+): Promise<ActivePrediction[]> {
+  const latestRun = await prisma.predictionRun.findFirst({
+    orderBy: { id: "desc" },
+    select: { id: true },
+  });
+
+  const rows = await prisma.restockPrediction.findMany({
+    where: latestRun ? { runId: latestRun.id } : { runId: null },
+    select: { storeId: true, productId: true, priorityLevel: true },
+    orderBy: [{ storeId: "asc" }, { productId: "asc" }],
+  });
+
+  if (!includeStock || rows.length === 0) return rows;
+
+  // Stok saat ini = current_stock catatan sales_history terbaru tiap toko-produk.
+  const history = await prisma.salesHistory.findMany({
+    select: { storeId: true, productId: true, currentStock: true },
+    orderBy: [{ storeId: "asc" }, { productId: "asc" }, { recordedAt: "asc" }],
+  });
+  const latestStock = new Map<string, number>();
+  for (const row of history) {
+    latestStock.set(`${row.storeId}:${row.productId}`, row.currentStock);
+  }
+
+  return rows.map((row) => ({
+    ...row,
+    currentStock: latestStock.get(`${row.storeId}:${row.productId}`) ?? 0,
+  }));
+}
+
+/** Skor urgensi OOS toko: bobot level risiko produk + bonus bila stok habis. */
+function buildUrgencyScoreByStore(
+  predictions: ReadonlyArray<ActivePrediction>,
+): Map<number, number> {
+  const scoreByStore = new Map<number, number>();
+
+  for (const prediction of predictions) {
+    const levelWeight =
+      prediction.priorityLevel === PRIORITY_LEVELS.HIGH ||
+      prediction.priorityLevel === PRIORITY_LEVELS.MEDIUM ||
+      prediction.priorityLevel === PRIORITY_LEVELS.LOW
+        ? ROUTE_URGENCY.LEVEL_WEIGHT[prediction.priorityLevel as PriorityLevel]
+        : 0;
+    const oosBonus =
+      prediction.currentStock !== undefined && prediction.currentStock <= 0
+        ? ROUTE_URGENCY.OUT_OF_STOCK_BONUS
+        : 0;
+
+    scoreByStore.set(
+      prediction.storeId,
+      (scoreByStore.get(prediction.storeId) ?? 0) + levelWeight + oosBonus,
+    );
+  }
+
+  return scoreByStore;
+}
 
 function emptyPriorityCounts(): StorePriorityCounts {
   return {
@@ -175,6 +255,12 @@ function highestPriority(counts: StorePriorityCounts): PriorityLevel | null {
   return null;
 }
 
+/** Status perhentian: pakai kolom `status`; fallback isVisited untuk data lama. */
+function resolveStopStatus(status: string | null, isVisited: boolean): StopStatus {
+  if (status && isStopStatus(status)) return status;
+  return isVisited ? STOP_STATUSES.DONE : STOP_STATUSES.PENDING;
+}
+
 function toRouteItem(
   route: RouteWithDetails,
   countsByStore: Map<number, StorePriorityCounts>,
@@ -192,8 +278,11 @@ function toRouteItem(
       latitude: stop.store.latitude,
       longitude: stop.store.longitude,
       distanceFromPrevKm: stop.distanceFromPrevKm,
+      urgencyScore: stop.urgencyScore,
+      status: resolveStopStatus(stop.status, stop.isVisited),
       isVisited: stop.isVisited,
       notes: stop.notes,
+      storeTier: stop.store.tier,
       storePriority: highestPriority(counts),
       priorityCounts: counts,
       items: stop.items.map((item) => ({
@@ -203,6 +292,7 @@ function toRouteItem(
         productName: item.product.name,
         category: item.product.category,
         actualStock: item.actualStock,
+        soldQuantity: item.soldQuantity,
         orderQuantity: item.orderQuantity,
         recordedAt: item.recordedAt.toISOString(),
       })),
@@ -266,7 +356,7 @@ function toRouteItem(
 async function resolveSalesUser(salesId: number | undefined): Promise<SalesUser> {
   if (salesId !== undefined) {
     const sales = await prisma.user.findFirst({
-      where: { id: salesId, role: ROLES.SALES },
+      where: { id: salesId, role: ROLES.SALES, isActive: true },
       select: { id: true, name: true, email: true },
     });
 
@@ -281,7 +371,7 @@ async function resolveSalesUser(salesId: number | undefined): Promise<SalesUser>
   }
 
   const salesUsers = await prisma.user.findMany({
-    where: { role: ROLES.SALES },
+    where: { role: ROLES.SALES, isActive: true },
     orderBy: { id: "asc" },
     select: { id: true, name: true, email: true },
   });
@@ -321,22 +411,20 @@ export async function generateVisitRoute(
     input.routeDate ?? getTodayDateInTimeZone(DEFAULT_TIME_ZONE, now);
   const sales = await resolveSalesUser(input.salesId);
 
-  const predictions = await prisma.restockPrediction.findMany({
-    select: {
-      storeId: true,
-      priorityLevel: true,
-      store: {
-        select: {
-          id: true,
-          storeCode: true,
-          latitude: true,
-          longitude: true,
-          assignedSalesId: true,
-        },
+  const [predictions, storeRows] = await Promise.all([
+    getActivePredictions(true),
+    prisma.store.findMany({
+      where: { isActive: true },
+      select: {
+        id: true,
+        storeCode: true,
+        name: true,
+        latitude: true,
+        longitude: true,
+        assignedSalesId: true,
       },
-    },
-    orderBy: [{ storeId: "asc" }, { productId: "asc" }],
-  });
+    }),
+  ]);
 
   if (predictions.length === 0) {
     throw new RouteGenerationError(
@@ -346,7 +434,10 @@ export async function generateVisitRoute(
     );
   }
 
-  // Kumpulkan toko unik yang memiliki minimal satu produk prioritas tinggi/sedang.
+  const storeById = new Map(storeRows.map((store) => [store.id, store]));
+  const urgencyScoreByStore = buildUrgencyScoreByStore(predictions);
+
+  // Kumpulkan toko unik yang memiliki minimal satu produk berisiko Kritis/Sedang.
   const candidateByStore = new Map<number, CandidateStore>();
   for (const prediction of predictions) {
     if (
@@ -356,12 +447,17 @@ export async function generateVisitRoute(
     }
     if (candidateByStore.has(prediction.storeId)) continue;
 
+    const store = storeById.get(prediction.storeId);
+    if (!store) continue;
+
     candidateByStore.set(prediction.storeId, {
-      id: prediction.store.id,
-      storeCode: prediction.store.storeCode,
-      latitude: prediction.store.latitude,
-      longitude: prediction.store.longitude,
-      assignedSalesId: prediction.store.assignedSalesId,
+      id: store.id,
+      storeCode: store.storeCode,
+      name: store.name,
+      latitude: store.latitude,
+      longitude: store.longitude,
+      assignedSalesId: store.assignedSalesId,
+      urgencyScore: urgencyScoreByStore.get(store.id) ?? 0,
     });
   }
 
@@ -375,17 +471,18 @@ export async function generateVisitRoute(
   }
 
   // Toko yang ditugaskan ke sales ini (atau belum ditugaskan ke sales mana pun).
-  // Urutan default berdasarkan kode toko menjadi baseline "rute awal".
-  const baselineStops: RouteStopPoint[] = [...candidateByStore.values()]
+  // Urutan alfabetis nama toko menjadi baseline "rute statis" (PRD bagian 8).
+  const baselineStops: WeightedRouteStopPoint[] = [...candidateByStore.values()]
     .filter(
       (store) =>
         store.assignedSalesId === sales.id || store.assignedSalesId === null,
     )
-    .sort((a, b) => a.storeCode.localeCompare(b.storeCode))
+    .sort((a, b) => a.name.localeCompare(b.name) || a.storeCode.localeCompare(b.storeCode))
     .map((store) => ({
       id: store.id,
       latitude: store.latitude,
       longitude: store.longitude,
+      urgencyScore: store.urgencyScore,
     }));
 
   if (baselineStops.length === 0) {
@@ -397,11 +494,15 @@ export async function generateVisitRoute(
     );
   }
 
-  // 1) Rute awal: urutan default toko (kode toko menaik).
+  // 1) Rute statis/awal: urutan alfabetis nama toko.
   const initialEvaluation = evaluateRoute(DEPOT, baselineStops);
 
-  // 2) Rute optimal: Nearest Neighbor Heuristic (TSP) + Haversine.
-  const optimizedStops = nearestNeighborOrder(DEPOT, baselineStops);
+  // 2) Rute optimal: Weighted Nearest Neighbor Heuristic + Haversine.
+  const optimizedStops = weightedNearestNeighborOrder(
+    DEPOT,
+    baselineStops,
+    ROUTE_URGENCY.WEIGHT,
+  );
   const optimizedEvaluation = evaluateRoute(DEPOT, optimizedStops);
 
   const initialDistanceKm = roundTo(initialEvaluation.totalDistanceKm, 2);
@@ -467,7 +568,9 @@ export async function generateVisitRoute(
               optimizedEvaluation.legs[index].distanceFromPrevKm,
               2,
             ),
+            urgencyScore: roundTo(stop.urgencyScore, 2),
             isVisited: false,
+            status: STOP_STATUSES.PENDING,
             notes: null,
           })),
         },
@@ -482,7 +585,7 @@ export async function generateVisitRoute(
       action: "route.generate",
       entityType: "visit_route",
       entityId: created.id,
-      summary: `Rute #${created.id} untuk ${sales.name} tanggal ${routeDateLabel} dibuat: ${optimizedStops.length} stop · ${optimizedDistanceKm} km (hemat ${savings.savingsPercent}% dari ${initialDistanceKm} km)${replacedIds.length > 0 ? ` · menggantikan rute #${replacedIds.join(", #")}` : ""}`,
+      summary: `Rute #${created.id} untuk ${sales.name} tanggal ${routeDateLabel} dibuat (Weighted Nearest Neighbor + Haversine): ${optimizedStops.length} stop · ${optimizedDistanceKm} km (hemat ${savings.savingsPercent}% dari rute statis ${initialDistanceKm} km)${replacedIds.length > 0 ? ` · menggantikan rute #${replacedIds.join(", #")}` : ""}`,
       metadata: {
         routeId: created.id,
         salesId: sales.id,
@@ -517,9 +620,7 @@ export async function getVisitRouteById(
   });
   if (!route) return null;
 
-  const predictions = await prisma.restockPrediction.findMany({
-    select: { storeId: true, priorityLevel: true },
-  });
+  const predictions = await getActivePredictions();
 
   return toRouteItem(route, buildPriorityCountsByStore(predictions));
 }
@@ -545,9 +646,7 @@ export async function listVisitRoutes(
       include: routeDetailInclude,
       orderBy: [{ routeDate: "desc" }, { id: "desc" }],
     }),
-    prisma.restockPrediction.findMany({
-      select: { storeId: true, priorityLevel: true },
-    }),
+    getActivePredictions(),
   ]);
 
   const countsByStore = buildPriorityCountsByStore(predictions);

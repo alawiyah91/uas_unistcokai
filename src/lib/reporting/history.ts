@@ -60,6 +60,7 @@ export type VisitStopLogItem = {
   skuCode: string;
   productName: string;
   actualStock: number;
+  soldQuantity?: number;
   orderQuantity: number;
 };
 
@@ -80,6 +81,8 @@ export type VisitHistoryEntry = {
     productName: string;
     stockBefore: number | null;
     stockAfter: number;
+    soldBefore?: number | null;
+    soldAfter?: number | null;
   }>;
 };
 

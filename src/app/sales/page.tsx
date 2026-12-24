@@ -63,13 +63,21 @@ export default async function SalesPage({ searchParams }: SalesPageProps) {
   const prevDateStr = addDays(selectedDateStr, -1);
   const nextDateStr = addDays(selectedDateStr, 1);
 
+  const latestRun = await prisma.predictionRun.findFirst({
+    orderBy: { id: "desc" },
+    select: { id: true },
+  });
+
   const [allRoutes, products, predictions, histories] = await Promise.all([
     listVisitRoutes({ salesId: user.id }),
     prisma.product.findMany({
+      where: { isActive: true },
       orderBy: { id: "asc" },
       select: { id: true, skuCode: true, name: true, category: true, unitPrice: true },
     }),
+    // Hanya prediksi dari RUN TERBARU (bukan seluruh riwayat run).
     prisma.restockPrediction.findMany({
+      where: latestRun ? { runId: latestRun.id } : { runId: null },
       select: {
         storeId: true,
         productId: true,
@@ -148,8 +156,10 @@ export default async function SalesPage({ searchParams }: SalesPageProps) {
             Peta Rute &amp; Pencatatan Kunjungan
           </h1>
           <p className="mt-2 max-w-2xl text-sm leading-relaxed text-slate-600">
-            Ikuti urutan kunjungan optimal dari depot, perbarui sisa stok aktual
-            di warung, catat order restock, lalu tandai kunjungan selesai.
+            Ikuti urutan kunjungan optimal (Weighted Nearest Neighbor) dari depot,
+            perbarui sisa stok fisik dan jumlah terjual di warung, catat order
+            restock sesuai rekomendasi AI, lalu perbarui status kunjungan
+            (Belum Dikunjungi / Selesai / Tertunda).
           </p>
         </div>
 

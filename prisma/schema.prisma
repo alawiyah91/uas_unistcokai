@@ -33,6 +33,7 @@ model User {
   email        String   @unique
   passwordHash String   @map("password_hash")
   role         String   @default("sales") // 'admin' | 'sales'
+  isActive     Boolean  @default(true) @map("is_active") // soft delete: riwayat tetap tersimpan
   createdAt    DateTime @default(now()) @map("created_at")
 
   assignedStores Store[]       @relation("StoreAssignedSales")
@@ -48,10 +49,13 @@ model User {
 model Store {
   id              Int     @id @default(autoincrement())
   storeCode       String  @unique @map("store_code")
-  name            String
+  name            String // nama toko/warung (store_name)
+  ownerName       String? @map("owner_name")
   address         String
   latitude        Float
   longitude       Float
+  tier            String? // 'Platinum' | 'Gold' | 'Silver'
+  isActive        Boolean @default(true) @map("is_active") // soft delete
   assignedSalesId Int?    @map("assigned_sales_id")
 
   assignedSales      User?               @relation("StoreAssignedSales", fields: [assignedSalesId], references: [id], onDelete: SetNull)
@@ -68,11 +72,13 @@ model Store {
 // ----------------------------------------------------------------------------
 model Product {
   id          Int    @id @default(autoincrement())
-  skuCode     String @unique @map("sku_code")
-  name        String
+  skuCode     String  @unique @map("sku_code")
+  name        String // nama produk (product_name)
+  brand       String? // merek Unilever: Lifebuoy, Sunsilk, Rinso, dll.
   category    String
-  unitPrice   Int    @map("unit_price") // Rupiah (tanpa desimal)
-  safetyStock Int    @map("safety_stock") // buffer stok minimum (unit)
+  unitPrice   Int     @map("unit_price") // Rupiah (tanpa desimal)
+  safetyStock Int     @map("safety_stock") // buffer stok minimum (unit)
+  isActive    Boolean @default(true) @map("is_active") // soft delete
 
   salesHistory       SalesHistory[]
   restockPredictions RestockPrediction[]
@@ -90,8 +96,9 @@ model SalesHistory {
   productId    Int      @map("product_id")
   weekNumber   Int      @map("week_number") // nomor minggu ISO (1–53) dari recorded_at
   currentStock Int      @map("current_stock") // sisa stok akhir minggu (unit)
-  unitsSold    Int      @map("units_sold") // unit terjual selama seminggu
-  recordedAt   DateTime @map("recorded_at") // akhir minggu (hari Minggu)
+  unitsSold    Int      @map("units_sold") // qty_sold: unit terjual selama seminggu
+  restockOrdered Int    @default(0) @map("restock_ordered") // unit restock yang masuk minggu itu
+  recordedAt   DateTime @map("recorded_at") // record_date: akhir minggu (hari Minggu)
 
   store   Store   @relation(fields: [storeId], references: [id], onDelete: Cascade)
   product Product @relation(fields: [productId], references: [id], onDelete: Cascade)
@@ -113,9 +120,11 @@ model RestockPrediction {
   runId              Int?     @map("run_id")
   storeId            Int      @map("store_id")
   productId          Int      @map("product_id")
-  predictedDemand    Float    @map("predicted_demand") // prediksi permintaan minggu depan (unit)
-  recommendedRestock Float    @map("recommended_restock") // max(0, prediksi + safety_stock - stok)
-  priorityLevel      String   @map("priority_level") // 'tinggi' | 'sedang' | 'rendah'
+  predictedDemand    Float    @map("predicted_demand") // predicted_demand_7d: prediksi permintaan 7 hari (unit)
+  recommendedRestock Float    @map("recommended_restock") // recommended_qty: max(0, prediksi + safety_stock - stok)
+  priorityLevel      String   @map("priority_level") // oos_risk_level: 'tinggi' (Kritis) | 'sedang' | 'rendah' (Aman)
+  predictedDate      DateTime? @map("predicted_date") // tanggal target prediksi (7 hari setelah data terakhir)
+  daysOfSupply       Float?   @map("days_of_supply") // stok saat ini / (prediksi/7)
   actualDemand       Float?   @map("actual_demand") // realisasi permintaan (untuk evaluasi MAE)
   maeError           Float?   @map("mae_error") // |predicted_demand - actual_demand|
   generatedAt        DateTime @default(now()) @map("generated_at")
@@ -141,8 +150,16 @@ model PredictionRun {
   generatedAt             DateTime @default(now()) @map("generated_at")
   triggeredBy             Int?     @map("triggered_by")
   triggeredByName         String?  @map("triggered_by_name")
-  triggerSource           String   @default("manual") @map("trigger_source") // 'web' | 'api'
+  triggerSource           String   @default("manual") @map("trigger_source") // 'web' | 'api' | 'auto'
+  modelName               String?  @map("model_name") // 'Random Forest Regressor'
   mae                     Float?
+  rmse                    Float?
+  mape                    Float? // persen
+  baselineMae             Float?   @map("baseline_mae") // Linear Regression (baseline)
+  baselineRmse            Float?   @map("baseline_rmse")
+  baselineMape            Float?   @map("baseline_mape")
+  trainSamples            Int?     @map("train_samples")
+  testSamples             Int?     @map("test_samples")
   holdoutWeekNumber       Int?     @map("holdout_week_number")
   evaluationSamples       Int?     @map("evaluation_samples")
   totalPredictions        Int      @map("total_predictions")
@@ -154,9 +171,31 @@ model PredictionRun {
   outOfStockCount         Int      @default(0) @map("out_of_stock_count")
 
   predictions RestockPrediction[]
+  evalSamples PredictionEvalSample[]
 
   @@index([generatedAt])
   @@map("prediction_runs")
+}
+
+// ----------------------------------------------------------------------------
+// prediction_eval_samples — data uji (20%) hasil prediksi Random Forest vs
+// aktual, untuk tabel evaluasi model AI (contoh prediksi tepat vs meleset).
+// ----------------------------------------------------------------------------
+model PredictionEvalSample {
+  id              Int   @id @default(autoincrement())
+  runId           Int   @map("run_id")
+  storeId         Int   @map("store_id")
+  productId       Int   @map("product_id")
+  targetRecordedAt DateTime @map("target_recorded_at")
+  actualDemand    Float @map("actual_demand")
+  predictedDemand Float @map("predicted_demand")
+  absError        Float @map("abs_error")
+  percentageError Float? @map("percentage_error")
+
+  run PredictionRun @relation(fields: [runId], references: [id], onDelete: Cascade)
+
+  @@index([runId])
+  @@map("prediction_eval_samples")
 }
 
 // ----------------------------------------------------------------------------
@@ -209,7 +248,9 @@ model VisitRouteStop {
   storeId            Int     @map("store_id")
   visitOrder         Int     @map("visit_order") // 1, 2, 3, ... (urutan dari depot)
   distanceFromPrevKm Float   @map("distance_from_prev_km") // jarak dari titik sebelumnya (km)
+  urgencyScore       Float?  @map("urgency_score") // skor urgensi OOS toko saat rute dibuat (Weighted NN)
   isVisited          Boolean @default(false) @map("is_visited")
+  status             String  @default("pending") // 'pending' (Belum Dikunjungi) | 'done' (Selesai) | 'postponed' (Tertunda)
   notes              String?
 
   route VisitRoute      @relation(fields: [routeId], references: [id], onDelete: Cascade)
@@ -258,6 +299,7 @@ model VisitStopItem {
   stopId        Int      @map("stop_id")
   productId     Int      @map("product_id")
   actualStock   Int      @map("actual_stock") // sisa stok aktual di warung (unit)
+  soldQuantity  Int      @default(0) @map("sold_quantity") // jumlah barang terjual sejak kunjungan/minggu terakhir (unit)
   orderQuantity Int      @default(0) @map("order_quantity") // jumlah barang yang dipesan (unit)
   recordedAt    DateTime @default(now()) @map("recorded_at")
 

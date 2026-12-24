@@ -9,24 +9,26 @@ import { prisma } from "@/lib/prisma";
 import { VisitRecordingError, recordStopVisit } from "@/lib/routing/visits";
 
 /**
- * PATCH /api/routes/[id]/stops/[stopId]  (F-06 — Pencatatan Kunjungan)
+ * PATCH /api/routes/[id]/stops/[stopId]  (FR-03 — Pencatatan Penjualan & Stok)
  *
  * Dipanggil oleh Sales pemilik rute (atau Admin). Body JSON:
  *   {
- *     "items"?: [{ "productId": number, "actualStock": number, "orderQuantity": number }],
+ *     "items"?: [{ "productId": number, "actualStock": number, "soldQuantity"?: number, "orderQuantity": number }],
  *     "notes"?: string | null,
+ *     "status"?: "pending" | "done" | "postponed",
  *     "isVisited"?: boolean
  *   }
  *
  * Efek:
- *   - items     -> simpan stok aktual & order restock per produk, perbarui
- *                  sales_history.current_stock catatan terbaru toko-produk,
- *   - isVisited -> tandai perhentian selesai / belum,
+ *   - items     -> simpan stok aktual, jumlah terjual (soldQuantity) & order
+ *                  restock per produk; perbarui sales_history.current_stock &
+ *                  units_sold catatan terbaru toko-produk,
+ *   - status    -> Belum Dikunjungi / Selesai / Tertunda (isVisited=true = done),
  *   - notes     -> catatan kunjungan,
  *   - status rute dihitung ulang (planned -> in_progress -> completed),
- *   - FORECAST OTOMATIS: bila stok aktual berubah, sistem langsung membuat run
- *     prediksi restock baru (WMA + MAE) untuk SEMUA toko-produk, termasuk toko
- *     lain yang belum dikunjungi, lalu menyegarkan halaman Admin.
+ *   - FORECAST OTOMATIS: bila stok/penjualan berubah, sistem langsung membuat
+ *     run prediksi baru (Random Forest Regressor + evaluasi MAE/RMSE/MAPE) untuk
+ *     SEMUA toko-produk, termasuk toko lain yang belum dikunjungi.
  *
  * Respons 200: { data: VisitRouteItem, meta: { autoForecast: AutoForecastInfo | null } }
  */
@@ -97,7 +99,12 @@ export async function PATCH(
   const { body } = parsedBody;
 
   let items:
-    | { productId: number; actualStock: number; orderQuantity: number }[]
+    | {
+        productId: number;
+        actualStock: number;
+        soldQuantity?: number;
+        orderQuantity: number;
+      }[]
     | undefined;
   if (body.items !== undefined) {
     if (!Array.isArray(body.items)) {
@@ -108,7 +115,7 @@ export async function PATCH(
       if (rawItem === null || typeof rawItem !== "object" || Array.isArray(rawItem)) {
         return apiError(
           "BAD_REQUEST",
-          'Setiap item harus berupa objek { "productId", "actualStock", "orderQuantity" }.',
+          'Setiap item harus berupa objek { "productId", "actualStock", "soldQuantity"?, "orderQuantity" }.',
           400,
         );
       }
@@ -122,11 +129,15 @@ export async function PATCH(
         item.actualStock < 0 ||
         typeof item.orderQuantity !== "number" ||
         !Number.isInteger(item.orderQuantity) ||
-        item.orderQuantity < 0
+        item.orderQuantity < 0 ||
+        (item.soldQuantity !== undefined &&
+          (typeof item.soldQuantity !== "number" ||
+            !Number.isInteger(item.soldQuantity) ||
+            item.soldQuantity < 0))
       ) {
         return apiError(
           "BAD_REQUEST",
-          "Setiap item wajib memiliki productId (integer positif), actualStock, dan orderQuantity berupa bilangan bulat 0 atau lebih.",
+          "Setiap item wajib memiliki productId (integer positif), actualStock, dan orderQuantity berupa bilangan bulat 0 atau lebih; soldQuantity opsional (bilangan bulat 0 atau lebih).",
           400,
         );
       }
@@ -134,6 +145,9 @@ export async function PATCH(
         productId: item.productId,
         actualStock: item.actualStock,
         orderQuantity: item.orderQuantity,
+        ...(item.soldQuantity !== undefined
+          ? { soldQuantity: item.soldQuantity as number }
+          : {}),
       });
     }
   }
@@ -144,6 +158,21 @@ export async function PATCH(
       return apiError("BAD_REQUEST", 'Field "notes" harus berupa teks atau null.', 400);
     }
     notes = body.notes;
+  }
+
+  let status: string | undefined;
+  if (body.status !== undefined) {
+    if (
+      typeof body.status !== "string" ||
+      !["pending", "done", "postponed"].includes(body.status)
+    ) {
+      return apiError(
+        "BAD_REQUEST",
+        'Field "status" harus salah satu dari: "pending", "done", "postponed".',
+        400,
+      );
+    }
+    status = body.status;
   }
 
   let isVisited: boolean | undefined;
@@ -160,6 +189,7 @@ export async function PATCH(
       stopId,
       items,
       notes,
+      status,
       isVisited,
       // Pelaku untuk riwayat kunjungan (visit_stop_logs) & jejak audit.
       actor: { userId: user.id, userName: user.name, userRole: user.role },

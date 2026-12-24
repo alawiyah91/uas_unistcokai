@@ -1,6 +1,13 @@
 import type { PredictionSnapshot } from "../forecasting/types";
 import type { VisitRouteItem } from "../routing/types";
-import { ROUTE_STATUS_LABELS, PRIORITY_LABELS, type RouteStatus, type PriorityLevel } from "../constants";
+import {
+  ROUTE_STATUS_LABELS,
+  PRIORITY_LABELS,
+  STOP_STATUS_LABELS,
+  type RouteStatus,
+  type PriorityLevel,
+  type StopStatus,
+} from "../constants";
 import type { ActivityLogItem } from "./history";
 
 /**
@@ -56,16 +63,19 @@ export const PREDICTION_CSV_HEADERS = [
   "Nama Toko",
   "SKU",
   "Nama Produk",
+  "Merek",
   "Kategori",
   "Harga Satuan (Rp)",
   "Safety Stock",
   "Stok Saat Ini",
-  "Prediksi Permintaan",
+  "Prediksi Permintaan 7 Hari",
+  "Tanggal Prediksi",
   "Rekomendasi Restock",
-  "Prioritas",
+  "Risiko OOS",
+  "Days of Supply",
   "Rasio Stok/Prediksi",
-  "Aktual (Holdout)",
-  "MAE Error",
+  "Aktual (Data Uji)",
+  "Galat Absolut (MAE)",
   "Estimasi Nilai Restock (Rp)",
   "Dibuat Pada",
 ] as const;
@@ -77,13 +87,16 @@ export function buildPredictionCsv(snapshot: PredictionSnapshot): string {
     item.storeName,
     item.skuCode,
     item.productName,
+    item.brand ?? "",
     item.category,
     item.unitPrice,
     item.safetyStock,
     item.currentStock,
     item.predictedDemand,
+    item.predictedDate ?? "",
     item.recommendedRestock,
     PRIORITY_LABELS[item.priorityLevel] ?? item.priorityLevel,
+    item.daysOfSupply ?? "",
     item.stockToPredictedRatio ?? "",
     item.actualDemand ?? "",
     item.maeError ?? "",
@@ -92,6 +105,39 @@ export function buildPredictionCsv(snapshot: PredictionSnapshot): string {
   ]);
 
   return toCsv(PREDICTION_CSV_HEADERS, rows);
+}
+
+export const EVALUATION_CSV_HEADERS = [
+  "Kode Toko",
+  "Nama Toko",
+  "SKU",
+  "Nama Produk",
+  "Kategori",
+  "Tanggal Target",
+  "Aktual (unit)",
+  "Prediksi Random Forest (unit)",
+  "Galat Absolut (unit)",
+  "Galat Relatif (%)",
+  "Kategori Prediksi",
+] as const;
+
+/** CSV sampel data uji 20% (prediksi Random Forest vs aktual) untuk laporan evaluasi model. */
+export function buildEvaluationCsv(snapshot: PredictionSnapshot): string {
+  const rows = snapshot.evalSamples.map((sample) => [
+    sample.storeCode,
+    sample.storeName,
+    sample.skuCode,
+    sample.productName,
+    sample.category,
+    sample.targetDate,
+    sample.actualDemand,
+    sample.predictedDemand,
+    sample.absError,
+    sample.percentageError ?? "",
+    sample.verdict === "tepat" ? "Tepat (<=15%)" : "Meleset (>15%)",
+  ]);
+
+  return toCsv(EVALUATION_CSV_HEADERS, rows);
 }
 
 export const ROUTE_CSV_HEADERS = [
@@ -106,11 +152,14 @@ export const ROUTE_CSV_HEADERS = [
   "Alamat Toko",
   "Jarak dari Sebelumnya (km)",
   "Prioritas Toko",
+  "Skor Urgensi",
+  "Status Kunjungan",
   "Kunjungan Selesai",
   "Catatan",
   "Total Stok Aktual (unit)",
+  "Total Penjualan (unit)",
   "Total Order Restock (unit)",
-  "Rincian Stok & Order",
+  "Rincian Stok, Penjualan & Order",
   "Jarak Rute Awal (km)",
   "Jarak Rute Optimal (km)",
   "Penghematan (km)",
@@ -130,7 +179,7 @@ export function buildRouteCsv(routes: readonly VisitRouteItem[]): string {
         route.salesName,
         route.salesEmail,
         ROUTE_STATUS_LABELS[route.status as RouteStatus] ?? route.status,
-        "", "", "", "", "", "", "", "", "", "", "",
+        "", "", "", "", "", "", "", "", "", "", "", "", "", "",
         route.initialDistanceKm,
         route.optimizedDistanceKm,
         route.savingsKm,
@@ -145,6 +194,10 @@ export function buildRouteCsv(routes: readonly VisitRouteItem[]): string {
         (total, item) => total + item.actualStock,
         0,
       );
+      const totalSold = stop.items.reduce(
+        (total, item) => total + item.soldQuantity,
+        0,
+      );
       const totalOrder = stop.items.reduce(
         (total, item) => total + item.orderQuantity,
         0,
@@ -152,7 +205,7 @@ export function buildRouteCsv(routes: readonly VisitRouteItem[]): string {
       const orderDetail = stop.items
         .map(
           (item) =>
-            `${item.skuCode} ${item.productName}: stok ${item.actualStock}, order ${item.orderQuantity}`,
+            `${item.skuCode} ${item.productName}: stok ${item.actualStock}, terjual ${item.soldQuantity}, order ${item.orderQuantity}`,
         )
         .join(" | ");
 
@@ -168,9 +221,12 @@ export function buildRouteCsv(routes: readonly VisitRouteItem[]): string {
         stop.address,
         stop.distanceFromPrevKm,
         stop.storePriority ? (PRIORITY_LABELS[stop.storePriority as PriorityLevel] ?? stop.storePriority) : "",
+        stop.urgencyScore ?? "",
+        STOP_STATUS_LABELS[stop.status as StopStatus] ?? stop.status,
         stop.isVisited ? "Ya" : "Belum",
         stop.notes ?? "",
         totalActualStock,
+        totalSold,
         totalOrder,
         orderDetail,
         route.initialDistanceKm,

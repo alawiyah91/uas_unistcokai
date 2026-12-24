@@ -4,26 +4,105 @@
 
 Proyek UAS AI dalam Bisnis (Opsi A: Sistem Informasi + AI). Fondasi aplikasi web ini memakai arsitektur all-in-one JavaScript: **Next.js App Router, Tailwind CSS, Prisma ORM, SQLite, Recharts, dan Leaflet.js**.
 
-> **Status: Tahap 4 — Aplikasi web lengkap (kecuali F-03).**
-> Fondasi proyek, mesin AI 1 (Weighted Moving Average + MAE) dan AI 2 (Nearest Neighbor + Haversine), login dengan pembagian hak akses Admin/Sales, dashboard analitik Admin (Recharts), peta rute Sales (Leaflet) dengan pencatatan stok aktual & order restock, serta laporan dengan ekspor CSV dan cetak sudah berjalan. Yang belum: modul Manajemen Data Master (F-03).
+> **Status: Selaras PRD v2 — seluruh modul FR-01 s.d. FR-06 berjalan.**
+> Sejak revisi terbaru, website telah disesuaikan dengan PRD *UniStock AI* (v2): **25 toko, 15 SKU Unilever, 12 minggu histori (4.500 baris), 3 akun (1 Admin + 2 Sales)**; model prediksi utama **Random Forest Regressor** dengan evaluasi **MAE, RMSE, MAPE** pada data uji 20% dan baseline **Linear Regression**; risiko OOS berbasis **days of supply** (Kritis/Sedang/Aman); rute **Weighted Nearest Neighbor + Haversine** dengan skor urgensi; halaman **Manajemen Data Master** (CRUD toko, produk, akun); pencatatan **stok fisik + jumlah terjual + status kunjungan**; dashboard KPI PRD, tren penjualan per kategori, tabel evaluasi model, dan ekspor CSV evaluasi. Rincian lengkap ada di **bagian 0** di bawah; bagian 6–8 mempertahankan catatan rilis awal sebagai referensi historis.
+
+---
+
+## 0. Pembaruan PRD v2 — keselarasan website dengan PRD terbaru
+
+### 0.1 Data dummy & skema
+
+| Aspek | Sebelumnya | Sesuai PRD v2 (sekarang) |
+| --- | --- | --- |
+| Pengguna | 2 (1 Admin, 1 Sales) | **3 akun**: `admin@unistock.id`, `sales@unistock.id`, `sales2@unistock.id` (kata sandi sama seperti bagian 3) |
+| Toko | 10 | **25 toko** Denpasar Selatan dengan `owner_name`, `tier` (Platinum/Gold/Silver), dibagi ke 2 sales |
+| Produk | 6 SKU | **15 SKU** Unilever dengan `brand` (Lifebuoy, Pepsodent, Sunsilk, Clear, Dove, Rinso, Sunlight, Molto, Bango, Royco, Sariwangi) |
+| Histori penjualan | 480 baris (8 minggu) | **4.500 baris** = 25 toko × 15 produk × **12 minggu** (`qty_sold`, `current_stock`, `restock_ordered`) |
+| Musiman | — | Simulasi & model memakai indikator **awal bulan, akhir bulan, dan pekan hari raya** (`src/lib/forecasting/features.ts`) |
+
+Kolom/tabel baru (migrasi `20261224165548_prd2_alignment` & `20261224170000_route_urgency`):
+`users.is_active`, `stores.owner_name/tier/is_active`, `products.brand/is_active`, `sales_history.restock_ordered`,
+`restock_predictions.predicted_date/days_of_supply`, `prediction_runs.{model_name,rmse,mape,baseline_*,train_samples,test_samples}`,
+`prediction_eval_samples` (sampel data uji 20%), `visit_route_stops.{status,urgency_score}`, `visit_stop_items.sold_quantity`.
+Penghapusan data master bersifat **soft delete** (`is_active=false`) sehingga riwayat tidak hilang.
+
+### 0.2 Fitur AI 1 — Random Forest Regressor (PRD 6.1)
+
+Kode: `src/lib/forecasting/random-forest.ts` (implementasi murni TypeScript: pohon regresi CART + bagging + random subspace, PRNG ber-seed) dan `src/lib/forecasting/service.ts`.
+
+- **Input**: 12 minggu terakhir per toko–produk; fitur = **lag 1–3 minggu**, rata-rata bergerak 3 minggu, tren, dan fitur kalender (gelombang minggu-ke-n dalam bulan, awal bulan ≤ tgl 10, akhir bulan ≥ tgl 23, pekan hari raya, musiman tahunan). Target = `qty_sold` minggu tersebut.
+- **Split**: per kombinasi secara kronologis **80% latih / 20% uji** (9 sampel → 7 latih + 2 uji; total 2.625 latih : 750 uji).
+- **Model utama**: `Random Forest Regressor` (20 pohon, kedalaman maks 5, min sampel daun 10, subset fitur 4). **Baseline**: `Linear Regression` per toko–SKU pada tren minggu.
+- **Output per kombinasi**: `predicted_demand` (ŷ 7 hari ke depan), `predicted_date` (tanggal data terakhir + 7 hari), `recommended_restock = max(0, ŷ + safety_stock − stok)`, `days_of_supply = stok / (ŷ/7)`, dan `oos_risk_level`:
+  - **Kritis (`tinggi`)** bila days of supply < 2 hari · **Sedang** 2–4 hari · **Aman (`rendah`)** ≥ 4 hari (`getPriorityLevel()` di `src/lib/constants.ts`).
+- **Metrik evaluasi** pada data uji disimpan di `prediction_runs`: **MAE, RMSE, MAPE** (model & baseline) + `train_samples`/`test_samples`. Sampel uji (aktual vs prediksi, galat absolut/relatif, label *Tepat ≤ 15%* / *Meleset > 15%*) disimpan di `prediction_eval_samples` untuk tabel evaluasi.
+- **Contoh hasil lokal (seed 25/15/12, data berakhir 20 Des 2026):** MAE **1,19 unit**, RMSE **1,63 unit**, MAPE **9,50%** (target PRD ≤ 15%) vs baseline Linear Regression MAE 1,29 · RMSE 1,71 · MAPE 10,36%; 591 dari 750 sampel uji berlabel *Tepat*; 375 kombinasi → 125 Kritis / 51 Sedang / 199 Aman; 25 toko memiliki ≥ 1 produk Kritis; tingkat OOS 18,93% (kondisi awal yang ingin ditekan ke ≤ 5%); estimasi lost sales dicegah **Rp 42.274.155**.
+- **Riwayat**: setiap run tetap menjadi baris baru `prediction_runs` + 375 baris `restock_predictions` + 750 `prediction_eval_samples`; run lama tidak dihapus. Forecast otomatis setelah Sales mengubah stok/penjualan tetap berlaku (bagian 9.6).
+
+### 0.3 Fitur AI 2 — Weighted Nearest Neighbor (PRD 6.2)
+
+Kode: `src/lib/routing/nearest-neighbor.ts` (`weightedNearestNeighborOrder`) dan `src/lib/routing/service.ts`.
+
+- **Skor urgensi OOS toko** = Σ bobot level risiko produknya (Kritis ×3, Sedang ×2, Aman ×1, bonus +2 bila stok habis) dari **run prediksi terbaru**; disimpan di `visit_route_stops.urgency_score`.
+- **Weighted Nearest Neighbor**: setiap langkah memilih toko dengan `jarak Haversine − λ × (skor urgensi / skor maks) × 3 km` terkecil (λ = 1,5) → toko Kritis cenderung dikunjungi lebih awal tanpa mengorbankan efisiensi jarak.
+- **Baseline rute statis** = urutan **alfabetis nama toko** (PRD bagian 8); penghematan = selisih jarak rute statis vs rute optimal.
+- Contoh hasil lokal (2 sales): sales#2 **41,42 km → 19,11 km (hemat 53,86%, 13 stop)**; sales#3 **48,34 km → 22,36 km (hemat 53,74%, 12 stop)**. Rute sales#2 & #3 tidak berbagi toko.
+- Setiap stop kini memiliki status **Belum Dikunjungi / Selesai / Tertunda**.
+
+### 0.4 FR-02 Manajemen Data Master — `/admin/master`
+
+- Halaman Admin dengan 3 tab: **Toko/Warung**, **Produk (SKU)**, **Akun Sales & Admin** — tabel, pencarian, modal tambah/ubah, aktivasi/nonaktifkan (soft delete). Setiap mutasi tercatat di `activity_logs` (`master.create`, `master.update`, `master.delete`) dan tampil di `/admin/riwayat`.
+- API (khusus Admin: sesi Admin atau `x-api-key`; Sales → 403):
+
+| Method | Path | Fungsi |
+| --- | --- | --- |
+| `GET` / `POST` | `/api/stores` | Daftar toko (termasuk nonaktif) / tambah toko (`storeCode`, `name`, `ownerName`, `address`, `latitude`, `longitude`, `tier`, `assignedSalesId`) |
+| `PATCH` / `DELETE` | `/api/stores/[id]` | Ubah data toko / nonaktifkan (soft delete) |
+| `GET` / `POST` | `/api/products` | Daftar produk / tambah produk (`skuCode`, `name`, `brand`, `category`, `unitPrice`, `safetyStock`) |
+| `PATCH` / `DELETE` | `/api/products/[id]` | Ubah produk / nonaktifkan |
+| `GET` / `POST` | `/api/users` | Daftar akun / tambah akun (`name`, `email`, `password` min. 8, `role`) |
+| `PATCH` / `DELETE` | `/api/users/[id]` | Ubah akun (nama, email, peran, sandi opsional, status) / nonaktifkan |
+
+- Validasi: tier hanya Platinum/Gold/Silver, kode toko/SKU unik (409 bila duplikat), koordinat valid, harga & safety stock bilangan bulat ≥ 0. Akun nonaktif ditolak saat login (`403 ACCOUNT_INACTIVE`); Admin tidak dapat menonaktifkan akunnya sendiri, dan sistem selalu menyisakan ≥ 1 Admin aktif.
+
+### 0.5 FR-03 Pencatatan Penjualan & Stok di Sales
+
+- `PATCH /api/routes/[id]/stops/[stopId]` menerima `items[{ productId, actualStock, soldQuantity?, orderQuantity }]`, `status ("pending"|"done"|"postponed")`, `notes`; `isVisited` tetap didukung sebagai alias lama.
+- Modal kunjungan di `/sales`: input **Sisa stok fisik**, **Terjual sejak kunjungan lalu**, **Order restock** (default = rekomendasi AI), pilihan status kunjungan, catatan. Human-in-the-Loop tetap diutamakan.
+- `sales_history.current_stock` **dan** `units_sold` catatan terbaru ikut diperbarui; forecast otomatis dipicu bila stok **atau** penjualan berubah; perubahan status/catatan/order saja tidak membuat run baru.
+
+### 0.6 FR-06 Dashboard & Laporan
+
+- **KPI dashboard** (`/admin`): **Toko Berisiko Kritis**, **Estimasi Lost Sales Dicegah** (nilai rupiah restock produk Kritis & Sedang), **Tingkat OOS** (target ≤ 5%), **Total Rekomendasi Restock**, **Akurasi Model (MAPE)**.
+- **Tren Penjualan per Kategori** (line chart Recharts dari `sales_history`) dan **Evaluasi Akurasi Model AI** (MAE/RMSE/MAPE model vs baseline + tabel contoh prediksi **Tepat** vs **Meleset**).
+- **Laporan** (`/admin/laporan`): ringkasan risiko Kritis/Sedang/Aman, sel lost sales dicegah, MAE/RMSE/MAPE, DoSS per kombinasi, status kunjungan per stop, tombol **CSV Evaluasi Model**; seluruh rincian prediksi/rute/kunjungan/aktivitas tetap dapat diunduh CSV & dicetak.
+- **Ekspor**: `GET /api/reports/export?dataset=prediksi|rute|aktivitas|evaluasi` (+ `runId` untuk prediksi riwayat). CSV prediksi memuat Merek, Tanggal Prediksi, Risiko OOS, Days of Supply; CSV rute memuat Skor Urgensi, Status Kunjungan, Total Penjualan; CSV evaluasi memuat 750 sampel uji.
+- **Riwayat** (`/admin/riwayat`): tab prediksi menampilkan MAE/RMSE, MAPE, baseline MAE, dan penanda **otomatis**; aktivitas menampilkan aksi data master.
+
+### 0.7 Verifikasi revisi PRD v2 (lokal)
+
+- `npm run typecheck`, `npm run lint`, `npm run build`, `npm test` — **66 unit test lulus** (termasuk `random-forest.test.ts`: fitur, RF, baseline LR, MAE/RMSE/MAPE).
+- Uji E2E API+HTML `prd2-flow.mjs` — **70/70 lulus** (prediksi RF & evaluasi, rute berbobot, kunjungan + forecast otomatis, RBAC, CRUD master + validasi + soft delete + audit, halaman & CSV).
+- Uji browser Chrome headless `prd2-ui.mjs` — dashboard (KPI, evaluasi, 2 grafik), halaman laporan, `/admin/master` (tambah toko lewat modal, pindah tab, ubah), dan modal kunjungan Sales (stok fisik, terjual, order, status) tampil tanpa error konsol.
 
 ---
 
 ## 1. Checklist pengembangan
 
 - [x] Struktur folder Next.js 16 (App Router) + TypeScript + Tailwind CSS 4
-- [x] Skema `prisma/schema.prisma`: 7 tabel inti + tabel pendukung `visit_stop_items`, relasi, indeks, dan migrasi
-- [x] Seeder modular: 2 pengguna (kata sandi bcrypt), 10 toko Denpasar Selatan, 6 SKU Unilever, 480 baris histori penjualan (8 minggu)
+- [x] Skema `prisma/schema.prisma`: 7 tabel inti + tabel pendukung (`visit_stop_items`, `visit_stop_logs`, `activity_logs`, `prediction_runs`, `prediction_eval_samples`), relasi, indeks, dan migrasi
+- [x] Seeder modular (PRD v2): 3 pengguna (kata sandi bcrypt), 25 toko Denpasar Selatan (tier & pemilik), 15 SKU Unilever (merek), 4.500 baris histori penjualan (12 minggu, musiman + `restock_ordered`)
 - [x] Akar situs `/` langsung diarahkan ke halaman login (situs publik/landing sudah dihapus) — halaman pertama yang tampil adalah `/login`
 - [x] Health check `GET /api/health`
-- [x] **F-04 AI Prediksi Restock** — WMA + backtest MAE + rekomendasi restock + prioritas, simpan ke `restock_predictions`, API Admin, serta tampilan di dashboard (tabel, prioritas, kartu MAE)
-- [x] **F-05 AI Optimasi Rute Sales** — Nearest Neighbor Heuristic (TSP) + Haversine, perbandingan rute awal vs optimal & penghematan, simpan ke `visit_routes` + `visit_route_stops`, API Admin, peta Leaflet di ruang Sales
-- [x] **F-01 Autentikasi** — halaman `/login`, logout, sesi cookie httpOnly bertanda tangan HMAC, redirect sesuai peran (`/admin` vs `/sales`) via Proxy + guard layout
-- [x] **F-02 Dashboard Analitik Admin** — KPI jumlah toko, produk kritis (OOS), total rekomendasi restock, nilai MAE, grafik stok vs permintaan (Recharts) per produk/toko, sebaran prioritas, rute & kunjungan
-- [x] **F-06 Pencatatan Kunjungan** — form stok aktual + order restock + catatan + tandai selesai di ruang Sales (`PATCH /api/routes/[id]/stops/[stopId]`)
-- [x] **F-07 Laporan & Ekspor** — halaman `/admin/laporan`, ekspor CSV prediksi & rute/kunjungan, mode cetak
-- [x] **Persistensi & riwayat** — setiap pembaruan tersimpan sebagai riwayat baru (sesi prediksi `prediction_runs`, rute lama diarsipkan `replaced`, log kunjungan `visit_stop_logs`) + jejak audit `activity_logs`; halaman `/admin/riwayat` dengan 4 tab; CSV aktivitas; riwayat tidak pernah dihapus/ditimpa
-- [ ] F-03 Manajemen Data Master (CRUD toko, produk, akun sales) — tahap berikutnya
+- [x] **FR-04 AI Prediksi Restock** — Random Forest Regressor (lag + musiman) + baseline Linear Regression, evaluasi MAE/RMSE/MAPE pada data uji 20%, rekomendasi restock, risiko OOS berbasis days of supply
+- [x] **FR-05 AI Optimasi Rute Sales** — Weighted Nearest Neighbor + Haversine dengan skor urgensi, perbandingan rute statis alfabetis vs optimal & penghematan, peta Leaflet, status kunjungan Belum/Selesai/Tertunda
+- [x] **FR-01 Autentikasi & RBAC** — halaman `/login`, logout, sesi cookie httpOnly bertanda tangan HMAC, redirect sesuai peran (`/admin` vs `/sales`) via Proxy + guard layout, akun nonaktif ditolak
+- [x] **FR-02 Manajemen Data Master** — `/admin/master` + API `/api/stores`, `/api/products`, `/api/users` (CRUD, validasi, soft delete, audit)
+- [x] **FR-02 Dashboard Analitik Admin** — KPI toko kritis, lost sales dicegah, tingkat OOS, rekomendasi restock, MAPE; grafik stok vs permintaan; tren penjualan per kategori; evaluasi model AI (MAE/RMSE/MAPE + contoh tepat vs meleset)
+- [x] **FR-03 Pencatatan Penjualan & Stok** — form stok fisik + jumlah terjual + order restock + status kunjungan + catatan di ruang Sales
+- [x] **FR-06 Laporan & Ekspor** — `/admin/laporan`, CSV prediksi/rute/aktivitas/evaluasi, mode cetak
+- [x] **Persistensi & riwayat** — setiap pembaruan tersimpan sebagai riwayat baru (sesi prediksi `prediction_runs`, rute lama diarsipkan `replaced`, log kunjungan `visit_stop_logs`) + jejak audit `activity_logs`; halaman `/admin/riwayat` dengan 4 tab; riwayat tidak pernah dihapus/ditimpa
 - [x] Lolos `npm run build`, `npm run lint`, `npm run typecheck`, dan `npm test`
 
 ---
@@ -302,6 +381,8 @@ users 1 ───< activity_logs                                         (jejak 
 
 ## 6. Data dummy (seeder)
 
+> **Catatan rilis awal:** angka pada bagian 6.1–6.4 (10 toko, 6 SKU, 480 baris, 8 minggu, 2 akun) menggambarkan rilis sebelum penyesuaian PRD v2. Data dummy yang berlaku sekarang adalah **25 toko, 15 SKU, 4.500 baris (12 minggu), 3 akun** — lihat **bagian 0.1** dan `prisma/seed/data/`.
+
 Jalankan `npm run db:seed`. Seeder **mengosongkan seluruh tabel lebih dulu** (termasuk prediksi dan rute), mereset autoincrement SQLite, lalu mengisi data baru. Data penjualan dibangkitkan dengan PRNG ber-seed tetap per kombinasi toko–produk, sehingga hasilnya **selalu sama** untuk tanggal eksekusi yang sama.
 
 ### 6.1 Pengguna (2)
@@ -360,6 +441,8 @@ Seluruh koordinat berada di wilayah Denpasar Selatan dan berjarak ± 0,5–5 km 
 ---
 
 ## 7. Fitur AI 1 — Prediksi Kebutuhan Restock (F-04 backend)
+
+> **Catatan rilis awal:** uraian Weighted Moving Average + backtest MAE di bagian 7.1–7.4 adalah implementasi generasi pertama. Model yang berlaku sekarang adalah **Random Forest Regressor** dengan evaluasi **MAE/RMSE/MAPE** pada data uji 20% dan baseline Linear Regression (risiko OOS berbasis days of supply) — lihat **bagian 0.2**. Modul WMA (`src/lib/forecasting/wma.ts`) tetap dipertahankan untuk fungsi bantu (`calculateRecommendedRestock`, `roundTo`) dan pengujiannya.
 
 Implementasi PRD bagian 4.1. Seluruh perhitungan dilakukan di backend dari data `sales_history` (bukan angka acak atau simulasi statis). Kode: `src/lib/forecasting/`.
 
@@ -499,6 +582,8 @@ Setiap item `predictions` berisi: `id`, `storeId`, `storeCode`, `storeName`, `pr
 ---
 
 ## 8. Fitur AI 2 — Optimasi Rute Kunjungan Sales (F-05 backend)
+
+> **Catatan rilis awal:** algoritma Nearest Neighbor murni di bagian 8.1–8.4 telah diganti **Weighted Nearest Neighbor** (bobot urgensi OOS + Haversine, baseline rute statis alfabetis) — lihat **bagian 0.3**.
 
 Implementasi PRD bagian 4.2. Kode: `src/lib/routing/`.
 

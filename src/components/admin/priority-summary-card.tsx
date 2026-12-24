@@ -33,9 +33,9 @@ const ROWS: { level: PriorityLevel; bar: string; dot: string; soft: string }[] =
 ];
 
 const RULES: Record<PriorityLevel, string> = {
-  tinggi: "Stok saat ini ≤ 20% dari prediksi permintaan",
-  sedang: "Stok saat ini 21% – 50% dari prediksi permintaan",
-  rendah: "Stok saat ini > 50% dari prediksi permintaan",
+  tinggi: "Kritis — stok saat ini < 2 hari penjualan",
+  sedang: "Sedang — stok 2–4 hari penjualan",
+  rendah: "Aman — stok ≥ 4 hari penjualan",
 };
 
 type PrioritySummaryCardProps = {
@@ -43,7 +43,7 @@ type PrioritySummaryCardProps = {
   evaluation: PredictionEvaluation | null;
 };
 
-/** Kartu sebaran prioritas restock + ringkasan akurasi model (MAE). */
+/** Kartu sebaran risiko OOS + ringkasan akurasi model (MAE, RMSE, MAPE). */
 export function PrioritySummaryCard({
   summary,
   evaluation,
@@ -58,11 +58,11 @@ export function PrioritySummaryCard({
         </span>
         <div>
           <h2 className="text-base font-bold text-slate-900">
-            Sebaran Prioritas Restock
+            Sebaran Risiko OOS
           </h2>
           <p className="mt-1 text-xs leading-relaxed text-slate-500">
-            Jumlah kombinasi toko × produk menurut rasio stok terhadap prediksi
-            permintaan.
+            Jumlah kombinasi toko × produk menurut days of supply (stok saat ini
+            dibanding rata-rata penjualan harian prediksi).
           </p>
         </div>
       </div>
@@ -120,29 +120,26 @@ export function PrioritySummaryCard({
         <div className="relative flex items-center justify-between gap-3">
           <p className="inline-flex items-center gap-2 text-[11px] font-bold tracking-wider text-slate-300 uppercase">
             <Gauge className="size-4 text-accent-400" aria-hidden="true" />
-            Akurasi Model (MAE)
+            Akurasi Model (MAPE)
           </p>
           <span className="rounded-full bg-white/10 px-2.5 py-0.5 font-mono text-[10px] text-slate-200 ring-1 ring-white/10">
-            Backtest 1 minggu
+            Data uji 20%
           </span>
         </div>
 
         {evaluation && evaluation.mae !== null ? (
           <>
             <p className="relative mt-3 text-[2.1rem] leading-none font-extrabold tracking-tight">
-              {formatNumber(evaluation.mae, 2)}
-              <span className="ml-1.5 text-xs font-semibold text-slate-400">
-                unit/minggu
-              </span>
+              {evaluation.mape !== null ? formatNumber(evaluation.mape, 2) : "—"}
+              <span className="ml-1.5 text-xs font-semibold text-slate-400">% MAPE</span>
             </p>
             <p className="relative mt-2.5 text-[11px] leading-relaxed text-slate-300">
-              Mean Absolute Error antara prediksi Weighted Moving Average untuk
-              minggu{" "}
-              {evaluation.holdoutWeekNumber
-                ? `ISO ${evaluation.holdoutWeekNumber}`
-                : "terakhir"}{" "}
-              dan penjualan aktualnya ({evaluation.samples} sampel). Semakin
-              kecil nilainya, semakin akurat prediksi.
+              {evaluation.modelName}: MAE{" "}
+              <span className="font-semibold text-white">{formatNumber(evaluation.mae, 2)}</span> unit ·
+              RMSE <span className="font-semibold text-white">{evaluation.rmse !== null ? formatNumber(evaluation.rmse, 2) : "—"}</span> unit
+              dari {evaluation.samples} sampel uji. Baseline {evaluation.baselineName}: MAE{" "}
+              {evaluation.baselineMae !== null ? formatNumber(evaluation.baselineMae, 2) : "—"} unit ·
+              MAPE {evaluation.baselineMape !== null ? formatNumber(evaluation.baselineMape, 2) : "—"}%.
             </p>
           </>
         ) : (

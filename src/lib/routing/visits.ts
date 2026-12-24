@@ -1,5 +1,12 @@
 import { logActivity, type ActivityActor } from "../activity/logger";
-import { ROUTE_STATUSES, type RouteStatus } from "../constants";
+import {
+  ROUTE_STATUSES,
+  STOP_STATUSES,
+  STOP_STATUS_LABELS,
+  isStopStatus,
+  type RouteStatus,
+  type StopStatus,
+} from "../constants";
 import { generateRestockPredictions } from "../forecasting/service";
 import type { PriorityCounts } from "../forecasting/types";
 import { prisma } from "../prisma";
@@ -7,48 +14,52 @@ import { getVisitRouteById } from "./service";
 import type { VisitRouteItem } from "./types";
 
 /**
- * Layanan F-06 — Pencatatan Kunjungan Sales.
+ * Layanan FR-03 — Pencatatan Penjualan & Stok di Kunjungan Sales.
  *
- * Sales memperbarui sisa stok aktual di warung (stock opname), mencatat jumlah
- * barang yang dipesan untuk restock, memberi catatan, dan menandai kunjungan
- * selesai. Dampaknya:
- *   - `visit_stop_items` menyimpan stok aktual & order per produk (kondisi terkini),
- *   - `visit_stop_logs` menyimpan RIWAYAT setiap pembaruan (snapshot item,
- *     catatan, status kunjungan, serta stok sales_history sebelum → sesudah),
+ * Sales memperbarui sisa stok aktual (stock opname), jumlah barang terjual
+ * sejak kunjungan/minggu terakhir, order restock, catatan, dan status
+ * kunjungan (Belum Dikunjungi / Selesai / Tertunda). Dampaknya:
+ *   - `visit_stop_items` menyimpan stok aktual, penjualan, & order per produk,
+ *   - `visit_stop_logs` menyimpan RIWAYAT setiap pembaruan (append-only),
  *   - `activity_logs` mencatat aksi "visit.update" untuk jejak audit Admin,
- *   - `sales_history.current_stock` catatan terbaru toko-produk ikut diperbarui
- *     sehingga prediksi restock berikutnya memakai stok aktual,
- *   - `visit_route_stops.is_visited` / `notes` diperbarui,
+ *   - `sales_history.current_stock` & `units_sold` catatan terbaru toko-produk
+ *     ikut diperbarui sehingga prediksi berikutnya memakai data aktual,
+ *   - `visit_route_stops.status` / `is_visited` / `notes` diperbarui,
  *   - status rute dihitung ulang: planned -> in_progress -> completed,
- *   - FORECAST OTOMATIS: bila stok aktual berubah, prediksi restock (WMA + MAE)
- *     dihitung ulang untuk SELURUH kombinasi toko-produk sebagai run baru —
- *     termasuk toko lain yang belum dikunjungi — sehingga dashboard Admin
- *     langsung mengikuti data terbaru Sales.
+ *   - FORECAST OTOMATIS: bila stok atau penjualan aktual berubah, model Random
+ *     Forest Regressor dihitung ulang untuk SELURUH kombinasi toko-produk
+ *     sebagai run baru — termasuk toko lain yang belum dikunjungi — sehingga
+ *     dashboard Admin/Supervisor langsung mengikuti data terbaru Sales.
  */
 
-/** Ringkasan forecast otomatis yang dipicu oleh pembaruan stok dari kunjungan Sales. */
+/** Ringkasan forecast otomatis yang dipicu oleh pembaruan stok/penjualan dari kunjungan Sales. */
 export type AutoForecastInfo = {
   runId: number;
   generatedAt: string;
   mae: number | null;
+  rmse: number | null;
+  mape: number | null;
   holdoutWeekNumber: number | null;
   totalPredictions: number;
   priorityCounts: PriorityCounts;
   totalRecommendedRestock: number;
   outOfStockCount: number;
-  /** Jumlah produk yang stok aktualnya benar-benar berubah pada pembaruan ini. */
+  criticalStoreCount: number;
+  /** Jumlah item produk yang stok dan/atau penjualannya benar-benar berubah. */
   stockChangesCount: number;
 };
 
 export type RecordStopVisitResult = {
   route: VisitRouteItem;
-  /** Terisi bila forecast otomatis dijalankan (ada perubahan stok aktual); null bila tidak. */
+  /** Terisi bila forecast otomatis dijalankan (ada perubahan stok/penjualan); null bila tidak. */
   autoForecast: AutoForecastInfo | null;
 };
 
 export type StopVisitItemInput = {
   productId: number;
   actualStock: number;
+  /** Jumlah barang terjual sejak kunjungan/minggu terakhir (opsional). */
+  soldQuantity?: number;
   orderQuantity: number;
 };
 
@@ -57,8 +68,10 @@ export type RecordStopVisitInput = {
   stopId: number;
   items?: StopVisitItemInput[];
   notes?: string | null;
+  /** Status kunjungan: pending | done | postponed. */
+  status?: string;
+  /** Alias lama: true = done, false = pending (diabaikan bila `status` diisi). */
   isVisited?: boolean;
-  /** Pelaku pencatatan (user sesi) untuk riwayat & jejak audit. */
   actor?: ActivityActor;
 };
 
@@ -68,7 +81,6 @@ export type VisitRecordingErrorCode =
   | "STOP_NOT_FOUND"
   | "ROUTE_COMPLETED";
 
-/** Galat domain pencatatan kunjungan; dipetakan langsung ke respons API. */
 export class VisitRecordingError extends Error {
   constructor(
     readonly code: VisitRecordingErrorCode,
@@ -93,14 +105,15 @@ function isValidUnit(value: unknown): value is number {
   );
 }
 
-/**
- * Menyimpan hasil kunjungan pada satu perhentian rute, mencatat riwayatnya
- * (visit_stop_logs + activity_logs), lalu mengembalikan rute lengkap terbaru.
- */
+function resolveStopStatus(status: string | null, isVisited: boolean): StopStatus {
+  if (status && isStopStatus(status)) return status;
+  return isVisited ? STOP_STATUSES.DONE : STOP_STATUSES.PENDING;
+}
+
 export async function recordStopVisit(
   input: RecordStopVisitInput,
 ): Promise<RecordStopVisitResult> {
-  const { routeId, stopId, items, notes, isVisited, actor } = input;
+  const { routeId, stopId, items, notes, status, isVisited, actor } = input;
 
   // Diisi selama transaksi; dipakai setelah commit untuk memicu forecast otomatis.
   const stockChanges: Array<{
@@ -109,16 +122,14 @@ export async function recordStopVisit(
     productName: string;
     stockBefore: number | null;
     stockAfter: number;
+    soldBefore: number | null;
+    soldAfter: number | null;
   }> = [];
   let stockChanged = false;
 
   if (items !== undefined) {
     if (!Array.isArray(items)) {
-      throw new VisitRecordingError(
-        "BAD_REQUEST",
-        'Field "items" harus berupa array.',
-        400,
-      );
+      throw new VisitRecordingError("BAD_REQUEST", 'Field "items" harus berupa array.', 400);
     }
 
     const seenProductIds = new Set<number>();
@@ -128,11 +139,12 @@ export async function recordStopVisit(
         !Number.isInteger(item.productId) ||
         item.productId <= 0 ||
         !isValidUnit(item.actualStock) ||
-        !isValidUnit(item.orderQuantity)
+        !isValidUnit(item.orderQuantity) ||
+        (item.soldQuantity !== undefined && !isValidUnit(item.soldQuantity))
       ) {
         throw new VisitRecordingError(
           "BAD_REQUEST",
-          "Setiap item wajib memiliki productId (integer positif), actualStock, dan orderQuantity berupa bilangan bulat 0 atau lebih.",
+          "Setiap item wajib memiliki productId (integer positif), actualStock, orderQuantity, dan soldQuantity (opsional) berupa bilangan bulat 0 atau lebih.",
           400,
         );
       }
@@ -150,11 +162,7 @@ export async function recordStopVisit(
   let normalizedNotes: string | null | undefined;
   if (notes !== undefined) {
     if (notes !== null && typeof notes !== "string") {
-      throw new VisitRecordingError(
-        "BAD_REQUEST",
-        'Field "notes" harus berupa teks atau null.',
-        400,
-      );
+      throw new VisitRecordingError("BAD_REQUEST", 'Field "notes" harus berupa teks atau null.', 400);
     }
     const trimmed = notes === null ? "" : notes.trim();
     if (trimmed.length > MAX_NOTES_LENGTH) {
@@ -167,19 +175,22 @@ export async function recordStopVisit(
     normalizedNotes = trimmed === "" ? null : trimmed;
   }
 
-  if (isVisited !== undefined && typeof isVisited !== "boolean") {
+  if (status !== undefined && !isStopStatus(status)) {
     throw new VisitRecordingError(
       "BAD_REQUEST",
-      'Field "isVisited" harus berupa boolean.',
+      'Field "status" harus salah satu dari: pending, done, postponed.',
       400,
     );
   }
+  if (isVisited !== undefined && typeof isVisited !== "boolean") {
+    throw new VisitRecordingError("BAD_REQUEST", 'Field "isVisited" harus berupa boolean.', 400);
+  }
 
   const hasItems = items !== undefined && items.length > 0;
-  if (!hasItems && notes === undefined && isVisited === undefined) {
+  if (!hasItems && notes === undefined && status === undefined && isVisited === undefined) {
     throw new VisitRecordingError(
       "BAD_REQUEST",
-      "Tidak ada perubahan. Sertakan minimal salah satu dari items (tidak kosong), notes, atau isVisited.",
+      "Tidak ada perubahan. Sertakan minimal salah satu dari items (tidak kosong), notes, status, atau isVisited.",
       400,
     );
   }
@@ -190,11 +201,7 @@ export async function recordStopVisit(
       select: { id: true, status: true },
     });
     if (!route) {
-      throw new VisitRecordingError(
-        "ROUTE_NOT_FOUND",
-        `Rute dengan id ${routeId} tidak ditemukan.`,
-        404,
-      );
+      throw new VisitRecordingError("ROUTE_NOT_FOUND", `Rute dengan id ${routeId} tidak ditemukan.`, 404);
     }
 
     const stop = await tx.visitRouteStop.findUnique({
@@ -204,6 +211,7 @@ export async function recordStopVisit(
         routeId: true,
         storeId: true,
         isVisited: true,
+        status: true,
         notes: true,
         store: { select: { storeCode: true, name: true } },
       },
@@ -224,6 +232,8 @@ export async function recordStopVisit(
       );
     }
 
+    const currentStatus = resolveStopStatus(stop.status, stop.isVisited);
+
     if (items && items.length > 0) {
       const productIds = items.map((item) => item.productId);
       const knownProducts = await tx.product.findMany({
@@ -242,31 +252,36 @@ export async function recordStopVisit(
 
       for (const item of items) {
         const product = productById.get(item.productId)!;
+        const existingItem = await tx.visitStopItem.findUnique({
+          where: { stopId_productId: { stopId, productId: item.productId } },
+          select: { soldQuantity: true },
+        });
+        const soldQuantity = item.soldQuantity ?? existingItem?.soldQuantity ?? 0;
 
-        // 1) Simpan / perbarui kondisi terkini stok opname & order di perhentian ini.
+        // 1) Simpan / perbarui kondisi terkini stok opname, penjualan & order.
         await tx.visitStopItem.upsert({
-          where: {
-            stopId_productId: { stopId, productId: item.productId },
-          },
+          where: { stopId_productId: { stopId, productId: item.productId } },
           create: {
             stopId,
             productId: item.productId,
             actualStock: item.actualStock,
+            soldQuantity,
             orderQuantity: item.orderQuantity,
           },
           update: {
             actualStock: item.actualStock,
+            soldQuantity,
             orderQuantity: item.orderQuantity,
             recordedAt: new Date(),
           },
         });
 
-        // 2) Perbarui stok aktual pada catatan sales_history terbaru toko-produk ini,
-        //    sambil mencatat nilai sebelumnya untuk riwayat.
+        // 2) Perbarui stok & penjualan pada catatan sales_history terbaru
+        //    toko-produk ini, sambil mencatat nilai sebelumnya untuk riwayat.
         const latestHistory = await tx.salesHistory.findFirst({
           where: { storeId: stop.storeId, productId: item.productId },
           orderBy: { recordedAt: "desc" },
-          select: { id: true, currentStock: true },
+          select: { id: true, currentStock: true, unitsSold: true },
         });
 
         stockChanges.push({
@@ -275,76 +290,96 @@ export async function recordStopVisit(
           productName: product.name,
           stockBefore: latestHistory?.currentStock ?? null,
           stockAfter: item.actualStock,
+          soldBefore: latestHistory?.unitsSold ?? null,
+          soldAfter: item.soldQuantity !== undefined ? soldQuantity : (latestHistory?.unitsSold ?? null),
         });
 
         if (latestHistory) {
-          if (latestHistory.currentStock !== item.actualStock) {
+          const nextSold = item.soldQuantity !== undefined ? soldQuantity : latestHistory.unitsSold;
+          if (latestHistory.currentStock !== item.actualStock || latestHistory.unitsSold !== nextSold) {
             stockChanged = true;
           }
           await tx.salesHistory.update({
             where: { id: latestHistory.id },
-            data: { currentStock: item.actualStock },
+            data: { currentStock: item.actualStock, unitsSold: nextSold },
           });
         }
       }
     }
 
     // 3) Perbarui catatan & status kunjungan perhentian.
-    const stopData: { notes?: string | null; isVisited?: boolean } = {};
+    const computedStatus: StopStatus | undefined =
+      status !== undefined
+        ? (status as StopStatus)
+        : isVisited !== undefined
+          ? isVisited
+            ? STOP_STATUSES.DONE
+            : STOP_STATUSES.PENDING
+          : undefined;
+
+    const stopData: { notes?: string | null; status?: string; isVisited?: boolean } = {};
     if (normalizedNotes !== undefined) stopData.notes = normalizedNotes;
-    if (isVisited !== undefined) stopData.isVisited = isVisited;
+    if (computedStatus !== undefined) {
+      stopData.status = computedStatus;
+      stopData.isVisited = computedStatus === STOP_STATUSES.DONE;
+    }
 
     if (Object.keys(stopData).length > 0) {
       await tx.visitRouteStop.update({ where: { id: stopId }, data: stopData });
     }
 
-    const finalIsVisited = stopData.isVisited ?? stop.isVisited;
+    const finalStatus =
+      computedStatus ?? currentStatus;
+    const finalIsVisited = finalStatus === STOP_STATUSES.DONE;
     const finalNotes = stopData.notes !== undefined ? stopData.notes : stop.notes;
 
     // 4) Hitung ulang status rute berdasarkan progres seluruh perhentian.
     const stops = await tx.visitRouteStop.findMany({
       where: { routeId },
-      select: { isVisited: true, _count: { select: { items: true } } },
+      select: {
+        isVisited: true,
+        status: true,
+        _count: { select: { items: true } },
+      },
     });
     const totalStops = stops.length;
-    const visitedStops = stops.filter((item) => item.isVisited).length;
-    const stopsWithItems = stops.filter((item) => item._count.items > 0).length;
+    const doneStops = stops.filter(
+      (item) => resolveStopStatus(item.status, item.isVisited) === STOP_STATUSES.DONE,
+    ).length;
+    const startedStops = stops.filter(
+      (item) =>
+        resolveStopStatus(item.status, item.isVisited) !== STOP_STATUSES.PENDING ||
+        item._count.items > 0,
+    ).length;
 
     let nextStatus: RouteStatus;
-    if (totalStops > 0 && visitedStops === totalStops) {
+    if (totalStops > 0 && doneStops === totalStops) {
       nextStatus = ROUTE_STATUSES.COMPLETED;
-    } else if (visitedStops > 0 || stopsWithItems > 0) {
+    } else if (startedStops > 0) {
       nextStatus = ROUTE_STATUSES.IN_PROGRESS;
     } else {
       nextStatus = ROUTE_STATUSES.PLANNED;
     }
 
     if (nextStatus !== route.status) {
-      await tx.visitRoute.update({
-        where: { id: routeId },
-        data: { status: nextStatus },
-      });
+      await tx.visitRoute.update({ where: { id: routeId }, data: { status: nextStatus } });
     }
 
     // 5) Simpan RIWAYAT pembaruan kunjungan (append-only) + jejak audit.
     const finalItems = await tx.visitStopItem.findMany({
       where: { stopId },
       orderBy: { id: "asc" },
-      include: {
-        product: { select: { skuCode: true, name: true } },
-      },
+      include: { product: { select: { skuCode: true, name: true } } },
     });
     const itemsSnapshot = finalItems.map((item) => ({
       productId: item.productId,
       skuCode: item.product.skuCode,
       productName: item.product.name,
       actualStock: item.actualStock,
+      soldQuantity: item.soldQuantity,
       orderQuantity: item.orderQuantity,
     }));
-    const totalOrderUnits = itemsSnapshot.reduce(
-      (total, item) => total + item.orderQuantity,
-      0,
-    );
+    const totalOrderUnits = itemsSnapshot.reduce((total, item) => total + item.orderQuantity, 0);
 
     await tx.visitStopLog.create({
       data: {
@@ -356,8 +391,7 @@ export async function recordStopVisit(
         isVisited: finalIsVisited,
         notes: finalNotes,
         itemsJson: JSON.stringify(itemsSnapshot),
-        stockChanges:
-          stockChanges.length > 0 ? JSON.stringify(stockChanges) : null,
+        stockChanges: stockChanges.length > 0 ? JSON.stringify(stockChanges) : null,
       },
     });
 
@@ -366,17 +400,19 @@ export async function recordStopVisit(
       action: "visit.update",
       entityType: "visit_route_stop",
       entityId: stopId,
-      summary: `Kunjungan ${stop.store.storeCode} ${stop.store.name} (rute #${routeId}) diperbarui: ${itemsSnapshot.length} produk · order ${totalOrderUnits} unit · ${finalIsVisited ? "ditandai selesai" : "belum selesai"}${nextStatus !== route.status ? ` · status rute → ${nextStatus}` : ""}`,
+      summary: `Kunjungan ${stop.store.storeCode} ${stop.store.name} (rute #${routeId}) diperbarui: ${itemsSnapshot.length} produk · order ${totalOrderUnits} unit · status ${STOP_STATUS_LABELS[finalStatus]}${nextStatus !== route.status ? ` · status rute → ${nextStatus}` : ""}`,
       metadata: {
         routeId,
         stopId,
         storeId: stop.storeId,
         storeCode: stop.store.storeCode,
         storeName: stop.store.name,
+        statusBefore: currentStatus,
+        statusAfter: finalStatus,
         isVisitedBefore: stop.isVisited,
         isVisitedAfter: finalIsVisited,
-        statusBefore: route.status,
-        statusAfter: nextStatus,
+        routeStatusBefore: route.status,
+        routeStatusAfter: nextStatus,
         items: itemsSnapshot,
         stockChanges,
         notes: finalNotes,
@@ -391,9 +427,9 @@ export async function recordStopVisit(
 
   // -------------------------------------------------------------------------
   // FORECAST OTOMATIS
-  // Bila stok aktual berubah, jalankan ulang WMA + MAE untuk SEMUA kombinasi
-  // toko-produk (termasuk toko lain yang belum dikunjungi Sales) sebagai run
-  // prediksi baru. Kegagalan forecast tidak membatalkan penyimpanan kunjungan.
+  // Bila stok atau penjualan aktual berubah, latih ulang Random Forest Regressor
+  // untuk SEMUA kombinasi toko-produk (termasuk toko lain yang belum dikunjungi)
+  // sebagai run prediksi baru. Kegagalan forecast tidak membatalkan kunjungan.
   // -------------------------------------------------------------------------
   let autoForecast: AutoForecastInfo | null = null;
 
@@ -417,20 +453,22 @@ export async function recordStopVisit(
         runId: result.runId,
         generatedAt: snapshot.generatedAt ?? new Date().toISOString(),
         mae: snapshot.evaluation?.mae ?? null,
+        rmse: snapshot.evaluation?.rmse ?? null,
+        mape: snapshot.evaluation?.mape ?? null,
         holdoutWeekNumber: snapshot.evaluation?.holdoutWeekNumber ?? null,
         totalPredictions: snapshot.summary.totalPredictions,
         priorityCounts: snapshot.summary.priorityCounts,
         totalRecommendedRestock: snapshot.summary.totalRecommendedRestock,
         outOfStockCount: snapshot.summary.outOfStockCount,
+        criticalStoreCount: snapshot.summary.criticalStoreCount,
         stockChangesCount: stockChanges.filter(
-          (change) => change.stockBefore !== change.stockAfter,
+          (change) =>
+            change.stockBefore !== change.stockAfter ||
+            (change.soldAfter !== null && change.soldBefore !== change.soldAfter),
         ).length,
       };
     } catch (error) {
-      console.error(
-        "[UniStock AI] Gagal menjalankan forecast otomatis setelah kunjungan:",
-        error,
-      );
+      console.error("[UniStock AI] Gagal menjalankan forecast otomatis setelah kunjungan:", error);
     }
   }
 

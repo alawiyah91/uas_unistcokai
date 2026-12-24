@@ -12,13 +12,14 @@ import { getTodayDateInTimeZone, parseDateOnly, toDateOnlyString } from "@/lib/d
 import { getLatestPredictionSnapshot } from "@/lib/forecasting/service";
 import {
   buildActivityCsv,
+  buildEvaluationCsv,
   buildPredictionCsv,
   buildRouteCsv,
 } from "@/lib/reporting/csv";
 import { getActivityHistory } from "@/lib/reporting/history";
 import { getReportData } from "@/lib/reporting/service";
 
-const DATASETS = ["prediksi", "rute", "aktivitas"] as const;
+const DATASETS = ["prediksi", "rute", "aktivitas", "evaluasi"] as const;
 
 function csvResponse(csv: string, filename: string): NextResponse {
   return new NextResponse(csv, {
@@ -32,13 +33,15 @@ function csvResponse(csv: string, filename: string): NextResponse {
 }
 
 /**
- * GET /api/reports/export?dataset=prediksi|rute|aktivitas  (F-07, khusus Admin)
+ * GET /api/reports/export?dataset=prediksi|rute|aktivitas|evaluasi  (FR-06, khusus Admin)
  *
  * - dataset=prediksi  : CSV prediksi restock terbaru; tambahkan `runId` untuk
  *                       mengunduh hasil sesi prediksi lama dari riwayat.
  * - dataset=rute      : CSV rute kunjungan + pencatatan kunjungan (satu baris
  *                       per perhentian). Filter: routeDate, status, salesId.
  * - dataset=aktivitas : CSV jejak audit activity_logs (semua pembaruan data).
+ * - dataset=evaluasi  : CSV sampel data uji 20% (prediksi Random Forest vs aktual,
+ *                       MAE/RMSE/MAPE) untuk laporan evaluasi model AI.
  */
 export async function GET(request: NextRequest) {
   await connection();
@@ -52,7 +55,7 @@ export async function GET(request: NextRequest) {
   if (!(DATASETS as readonly string[]).includes(dataset)) {
     return apiError(
       "BAD_REQUEST",
-      'Parameter "dataset" wajib diisi dengan "prediksi", "rute", atau "aktivitas".',
+      'Parameter "dataset" wajib diisi dengan "prediksi", "rute", "aktivitas", atau "evaluasi".',
       400,
     );
   }
@@ -92,6 +95,21 @@ export async function GET(request: NextRequest) {
     if (dataset === "aktivitas") {
       const logs = await getActivityHistory(500);
       return csvResponse(buildActivityCsv(logs), `unistock-aktivitas-${today}.csv`);
+    }
+
+    if (dataset === "evaluasi") {
+      const snapshot = await getLatestPredictionSnapshot();
+      if (snapshot.generatedAt === null || snapshot.evalSamples.length === 0) {
+        return apiError(
+          "NOT_FOUND",
+          "Belum ada sampel evaluasi model. Jalankan prediksi restock terlebih dahulu.",
+          404,
+        );
+      }
+      return csvResponse(
+        buildEvaluationCsv(snapshot),
+        `unistock-evaluasi-model-${today}.csv`,
+      );
     }
 
     // dataset === "rute"

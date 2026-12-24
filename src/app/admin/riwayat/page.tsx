@@ -5,6 +5,7 @@ import {
   Archive,
   CheckCircle2,
   Circle,
+  Database,
   Download,
   History,
   Route as RouteIcon,
@@ -67,6 +68,21 @@ const ACTION_META: Record<
     label: "Kunjungan",
     icon: Save,
     className: "bg-violet-50 text-violet-600 ring-violet-600/10",
+  },
+  "master.create": {
+    label: "Data master",
+    icon: Database,
+    className: "bg-sky-50 text-sky-600 ring-sky-600/10",
+  },
+  "master.update": {
+    label: "Data master",
+    icon: Database,
+    className: "bg-sky-50 text-sky-600 ring-sky-600/10",
+  },
+  "master.delete": {
+    label: "Data master",
+    icon: Database,
+    className: "bg-slate-100 text-slate-600 ring-slate-500/10",
   },
 };
 
@@ -263,8 +279,9 @@ export default async function RiwayatPage({ searchParams }: RiwayatPageProps) {
             </h2>
             <p className="mt-1 text-xs leading-relaxed text-slate-500">
               Setiap kali prediksi dijalankan, tercipta sesi baru
-              (<code className="font-mono">prediction_runs</code>) beserta 60
-              barisnya. Sesi lama tetap dapat diunduh ulang sebagai CSV.
+              (<code className="font-mono">prediction_runs</code>) beserta seluruh
+              baris prediksi toko × produk dan sampel evaluasi data ujinya. Sesi
+              lama tetap dapat diunduh ulang sebagai CSV.
             </p>
           </div>
 
@@ -281,8 +298,9 @@ export default async function RiwayatPage({ searchParams }: RiwayatPageProps) {
                     <th scope="col" className="px-5 py-3 sm:px-6">Sesi</th>
                     <th scope="col" className="px-3 py-3">Waktu</th>
                     <th scope="col" className="px-3 py-3">Dipicu oleh</th>
-                    <th scope="col" className="px-3 py-3 text-right">MAE</th>
-                    <th scope="col" className="px-3 py-3 text-right">T / S / R</th>
+                    <th scope="col" className="px-3 py-3 text-right">MAE / RMSE</th>
+                    <th scope="col" className="px-3 py-3 text-right">MAPE</th>
+                    <th scope="col" className="px-3 py-3 text-right">Kritis / Sedang / Aman</th>
                     <th scope="col" className="px-3 py-3 text-right">Rekomendasi</th>
                     <th scope="col" className="px-3 py-3 text-right">OOS</th>
                     <th scope="col" className="px-5 py-3 text-right sm:px-6">Unduh</th>
@@ -323,11 +341,19 @@ export default async function RiwayatPage({ searchParams }: RiwayatPageProps) {
                             : run.triggerSource}
                         </span>
                       </td>
-                      <td className="px-3 py-3.5 text-right font-mono font-semibold text-slate-800">
+                      <td className="px-3 py-3.5 text-right font-mono text-xs font-semibold text-slate-800">
                         {run.mae !== null ? formatNumber(run.mae, 2) : "—"}
+                        <span className="text-slate-400"> / </span>
+                        {run.rmse !== null ? formatNumber(run.rmse, 2) : "—"}
+                        <span className="block text-[10px] font-normal text-slate-400">
+                          baseline MAE {run.baselineMae !== null ? formatNumber(run.baselineMae, 2) : "—"}
+                        </span>
+                      </td>
+                      <td className="px-3 py-3.5 text-right font-mono text-xs font-semibold text-slate-800">
+                        {run.mape !== null ? `${formatNumber(run.mape, 2)}%` : "—"}
                       </td>
                       <td className="px-3 py-3.5 text-right font-mono text-xs">
-                        <span className="text-rose-600">{run.priorityCounts.tinggi}</span>
+                        <span className="font-semibold text-rose-600">{run.priorityCounts.tinggi}</span>
                         {" / "}
                         <span className="text-amber-600">{run.priorityCounts.sedang}</span>
                         {" / "}

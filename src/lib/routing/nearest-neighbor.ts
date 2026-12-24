@@ -1,4 +1,4 @@
-import { ROUTE_OPTIMIZATION } from "../constants";
+import { ROUTE_OPTIMIZATION, ROUTE_URGENCY } from "../constants";
 import { roundTo } from "../math";
 import { haversineDistanceKm, type Coordinates } from "./geo";
 
@@ -91,6 +91,66 @@ export function nearestNeighborOrder(
       if (isBetter) {
         bestIndex = i;
         bestDistance = distance;
+      }
+    }
+
+    const [next] = remaining.splice(bestIndex, 1);
+    ordered.push(next);
+    current = next;
+  }
+
+  return ordered;
+}
+
+/** Titik toko dengan skor urgensi OOS (hasil modul prediksi restock). */
+export type WeightedRouteStopPoint = RouteStopPoint & {
+  /** Skor urgensi toko: makin tinggi, makin diprioritaskan (mis. banyak produk Kritis). */
+  urgencyScore: number;
+};
+
+/**
+ * Weighted Nearest Neighbor Heuristic (Weighted VRP sederhana, PRD 6.2):
+ * mulai dari depot, setiap langkah memilih toko belum dikunjungi dengan
+ * "jarak efektif" terkecil:
+ *
+ *   efektif = jarakHaversine(km) − λ × (skorUrgensi / skorMaks) × URGENCY_KM
+ *
+ * Suku kedua membuat toko berstatus Kritis (skor urgensi tinggi) lebih mungkin
+ * dipilih lebih awal, tanpa mengabaikan efisiensi jarak. Jika seri, dipilih
+ * id toko terkecil agar hasil deterministik.
+ */
+export function weightedNearestNeighborOrder(
+  depot: Coordinates,
+  stops: readonly WeightedRouteStopPoint[],
+  lambda: number = ROUTE_URGENCY.WEIGHT,
+  urgencyKm: number = ROUTE_URGENCY.URGENCY_KM_EQUIVALENT,
+): WeightedRouteStopPoint[] {
+  const remaining = [...stops];
+  const ordered: WeightedRouteStopPoint[] = [];
+  let current: Coordinates = depot;
+
+  const maxScore = Math.max(...stops.map((stop) => stop.urgencyScore), 0) || 1;
+
+  while (remaining.length > 0) {
+    let bestIndex = -1;
+    let bestEffective = Number.POSITIVE_INFINITY;
+
+    for (let i = 0; i < remaining.length; i++) {
+      const candidate = remaining[i];
+      const distance = haversineDistanceKm(current, candidate);
+      const urgencyBonus =
+        lambda * (Math.max(0, candidate.urgencyScore) / maxScore) * urgencyKm;
+      const effective = distance - urgencyBonus;
+
+      const isBetter =
+        bestIndex === -1 ||
+        effective < bestEffective - TIE_EPSILON_KM ||
+        (Math.abs(effective - bestEffective) <= TIE_EPSILON_KM &&
+          candidate.id < remaining[bestIndex].id);
+
+      if (isBetter) {
+        bestIndex = i;
+        bestEffective = effective;
       }
     }
 

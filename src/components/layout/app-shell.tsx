@@ -4,6 +4,7 @@ import { useState, type ReactNode } from "react";
 import Link from "next/link";
 import { usePathname, useRouter } from "next/navigation";
 import {
+  Database,
   FileText,
   History,
   LayoutDashboard,
@@ -39,6 +40,12 @@ const NAV_BY_VARIANT: Record<ShellVariant, NavItem[]> = {
       title: "Dashboard Analitik",
       icon: LayoutDashboard,
       exact: true,
+    },
+    {
+      href: "/admin/master",
+      label: "Data Master",
+      title: "Manajemen Data Master",
+      icon: Database,
     },
     {
       href: "/admin/laporan",

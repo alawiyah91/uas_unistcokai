@@ -58,6 +58,14 @@ export async function POST(request: NextRequest) {
       );
     }
 
+    if (!user.isActive) {
+      return apiError(
+        "ACCOUNT_INACTIVE",
+        "Akun ini sudah dinonaktifkan oleh Admin. Hubungi Admin / Supervisor Distribusi.",
+        403,
+      );
+    }
+
     const sessionUser: SessionUser = {
       id: user.id,
       name: user.name,

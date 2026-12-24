@@ -4,7 +4,6 @@ import { useEffect, useMemo, useRef, useState, type FormEvent } from "react";
 import { useRouter } from "next/navigation";
 import {
   CheckCircle2,
-  Circle,
   ClipboardCheck,
   Clock,
   History,
@@ -23,8 +22,17 @@ import {
 } from "lucide-react";
 
 import { RouteMap } from "@/components/sales/route-map";
-import { PriorityBadge, RouteStatusBadge } from "@/components/ui/status-badge";
-import type { PriorityLevel } from "@/lib/constants";
+import {
+  PriorityBadge,
+  RouteStatusBadge,
+  StopStatusBadge,
+} from "@/components/ui/status-badge";
+import {
+  STOP_STATUSES,
+  STOP_STATUS_LABELS,
+  type PriorityLevel,
+  type StopStatus,
+} from "@/lib/constants";
 import { buildGoogleMapsUrl } from "@/lib/maps";
 import type { VisitRouteItem, VisitRouteStopItem } from "@/lib/routing/types";
 import {
@@ -56,11 +64,14 @@ type AutoForecastInfo = {
   runId: number;
   generatedAt: string;
   mae: number | null;
+  rmse?: number | null;
+  mape?: number | null;
   holdoutWeekNumber: number | null;
   totalPredictions: number;
   priorityCounts: { tinggi: number; sedang: number; rendah: number };
   totalRecommendedRestock: number;
   outOfStockCount: number;
+  criticalStoreCount?: number;
   stockChangesCount: number;
 };
 
@@ -226,13 +237,14 @@ export function RouteWorkspace({ route, stopProducts }: RouteWorkspaceProps) {
               <span className="font-bold">
                 Forecast otomatis diperbarui (run #{autoForecast.runId}).
               </span>{" "}
-              {autoForecast.stockChangesCount} stok berubah →{" "}
-              {autoForecast.totalPredictions} kombinasi toko × produk dihitung
-              ulang, termasuk toko yang belum dikunjungi: prioritas{" "}
-              {autoForecast.priorityCounts.tinggi} tinggi /{" "}
-              {autoForecast.priorityCounts.sedang} sedang /{" "}
-              {autoForecast.priorityCounts.rendah} rendah · MAE{" "}
-              {autoForecast.mae !== null ? formatNumber(autoForecast.mae, 2) : "—"}{" "}
+              {autoForecast.stockChangesCount} stok/penjualan berubah →{" "}
+              {autoForecast.totalPredictions} kombinasi toko × produk dilatih ulang
+              dengan Random Forest Regressor, termasuk toko yang belum dikunjungi:
+              risiko {autoForecast.priorityCounts.tinggi} Kritis /{" "}
+              {autoForecast.priorityCounts.sedang} Sedang /{" "}
+              {autoForecast.priorityCounts.rendah} Aman · MAE{" "}
+              {autoForecast.mae !== null ? formatNumber(autoForecast.mae, 2) : "—"} ·
+              MAPE {autoForecast.mape != null ? `${formatNumber(autoForecast.mape, 2)}%` : "—"}{" "}
               · total rekomendasi{" "}
               {formatNumber(autoForecast.totalRecommendedRestock, 1)} unit.
               Dashboard Admin langsung mengikuti data terbaru ini.
@@ -277,6 +289,10 @@ export function RouteWorkspace({ route, stopProducts }: RouteWorkspaceProps) {
               <span className="inline-flex items-center gap-1.5 rounded-full bg-slate-100 px-2.5 py-1">
                 <span className="size-2.5 rounded-full bg-emerald-500" aria-hidden="true" />
                 Selesai
+              </span>
+              <span className="inline-flex items-center gap-1.5 rounded-full bg-slate-100 px-2.5 py-1">
+                <span className="size-2.5 rounded-full bg-amber-400" aria-hidden="true" />
+                Tertunda
               </span>
             </div>
           </div>
@@ -341,9 +357,11 @@ export function RouteWorkspace({ route, stopProducts }: RouteWorkspaceProps) {
                   key={stop.id}
                   className={cn(
                     "group relative rounded-2xl border p-4 transition-all duration-200",
-                    stop.isVisited
+                    stop.status === "done"
                       ? "border-emerald-200 bg-gradient-to-br from-emerald-50/80 via-white to-white"
-                      : "border-slate-200 bg-white hover:-translate-y-0.5 hover:border-brand-200 hover:shadow-lg hover:shadow-brand-950/5",
+                      : stop.status === "postponed"
+                        ? "border-amber-200 bg-gradient-to-br from-amber-50/70 via-white to-white"
+                        : "border-slate-200 bg-white hover:-translate-y-0.5 hover:border-brand-200 hover:shadow-lg hover:shadow-brand-950/5",
                   )}
                 >
                   {/* Konektor garis antar perhentian (efek timeline) */}
@@ -403,17 +421,12 @@ export function RouteWorkspace({ route, stopProducts }: RouteWorkspaceProps) {
                         {stop.storePriority ? (
                           <PriorityBadge level={stop.storePriority} short />
                         ) : null}
-                        {stop.isVisited ? (
-                          <span className="inline-flex items-center gap-1 rounded-full bg-emerald-100 px-2 py-0.5 text-[11px] font-bold text-emerald-700">
-                            <CheckCircle2 className="size-3" aria-hidden="true" />
-                            Selesai
+                        <StopStatusBadge status={stop.status} />
+                        {stop.urgencyScore !== null ? (
+                          <span className="inline-flex items-center gap-1 rounded-full bg-violet-50 px-2 py-0.5 text-[11px] font-semibold text-violet-700 ring-1 ring-violet-600/10">
+                            Skor urgensi {formatNumber(stop.urgencyScore, 0)}
                           </span>
-                        ) : (
-                          <span className="inline-flex items-center gap-1 rounded-full bg-slate-100 px-2 py-0.5 text-[11px] font-semibold text-slate-500">
-                            <Circle className="size-3" aria-hidden="true" />
-                            Belum dikunjungi
-                          </span>
-                        )}
+                        ) : null}
                       </div>
 
                       {stop.items.length > 0 ? (
@@ -432,7 +445,7 @@ export function RouteWorkspace({ route, stopProducts }: RouteWorkspaceProps) {
                                   {item.productName}
                                 </span>
                                 <span className="shrink-0 font-mono text-slate-500">
-                                  stok {item.actualStock} · order{" "}
+                                  stok {item.actualStock} · jual {item.soldQuantity} · order{" "}
                                   <span className="font-bold text-brand-700">
                                     {item.orderQuantity}
                                   </span>
@@ -537,7 +550,7 @@ export function RouteWorkspace({ route, stopProducts }: RouteWorkspaceProps) {
   );
 }
 
-type DraftItem = { actualStock: string; orderQuantity: string };
+type DraftItem = { actualStock: string; soldQuantity: string; orderQuantity: string };
 
 type VisitModalProps = {
   routeId: number;
@@ -556,16 +569,20 @@ function VisitModal({ routeId, stop, products, onClose, onSaved }: VisitModalPro
       initial[product.productId] = existing
         ? {
             actualStock: String(existing.actualStock),
+            soldQuantity: String(existing.soldQuantity ?? 0),
             orderQuantity: String(existing.orderQuantity),
           }
         : {
             actualStock: String(product.currentStock),
+            soldQuantity: "0",
             orderQuantity: String(product.defaultOrder),
           };
     }
     return initial;
   });
   const [notes, setNotes] = useState(stop.notes ?? "");
+  // Status kunjungan per perhentian: Belum Dikunjungi / Selesai / Tertunda.
+  const [status, setStatus] = useState<StopStatus>(stop.status);
   const [error, setError] = useState<string | null>(null);
   const [submitting, setSubmitting] = useState<"save" | "complete" | null>(null);
   // Maksud tombol submit: "save" = simpan tanpa mengubah status kunjungan,
@@ -585,6 +602,7 @@ function VisitModal({ routeId, stop, products, onClose, onSaved }: VisitModalPro
       ...previous,
       [productId]: {
         actualStock: previous[productId]?.actualStock ?? "",
+        soldQuantity: previous[productId]?.soldQuantity ?? "0",
         orderQuantity: previous[productId]?.orderQuantity ?? "",
         [field]: value,
       },
@@ -595,13 +613,19 @@ function VisitModal({ routeId, stop, products, onClose, onSaved }: VisitModalPro
     event.preventDefault();
     setError(null);
 
-    const items: { productId: number; actualStock: number; orderQuantity: number }[] =
-      [];
+    const items: {
+      productId: number;
+      actualStock: number;
+      soldQuantity: number;
+      orderQuantity: number;
+    }[] = [];
     for (const product of products) {
       const entry = draft[product.productId];
       const actualText = entry?.actualStock.trim() ?? "";
+      const soldText = entry?.soldQuantity.trim() ?? "";
       const orderText = entry?.orderQuantity.trim() ?? "";
       const actual = Number(actualText);
+      const sold = Number(soldText === "" ? "0" : soldText);
       const order = Number(orderText);
 
       if (
@@ -609,15 +633,22 @@ function VisitModal({ routeId, stop, products, onClose, onSaved }: VisitModalPro
         orderText === "" ||
         !Number.isInteger(actual) ||
         actual < 0 ||
+        !Number.isInteger(sold) ||
+        sold < 0 ||
         !Number.isInteger(order) ||
         order < 0
       ) {
         setError(
-          `Stok aktual dan order restock untuk ${product.productName} harus berupa bilangan bulat 0 atau lebih.`,
+          `Stok aktual, jumlah terjual, dan order restock untuk ${product.productName} harus berupa bilangan bulat 0 atau lebih.`,
         );
         return;
       }
-      items.push({ productId: product.productId, actualStock: actual, orderQuantity: order });
+      items.push({
+        productId: product.productId,
+        actualStock: actual,
+        soldQuantity: sold,
+        orderQuantity: order,
+      });
     }
 
     if (notes.trim().length > 500) {
@@ -625,16 +656,17 @@ function VisitModal({ routeId, stop, products, onClose, onSaved }: VisitModalPro
       return;
     }
 
-    // Tombol "Simpan & Tandai Selesai" mengirim isVisited=true; tombol simpan biasa tidak mengubah status kunjungan.
+    // Tombol "Simpan & Tandai Selesai" memaksa status done; tombol simpan memakai status pilihan.
     const markVisited = intentRef.current === "complete";
+    const nextStatus: StopStatus = markVisited ? STOP_STATUSES.DONE : status;
     setSubmitting(markVisited ? "complete" : "save");
 
     try {
       const body: Record<string, unknown> = {
         items,
         notes: notes.trim() === "" ? null : notes.trim(),
+        status: nextStatus,
       };
-      if (markVisited) body.isVisited = true;
 
       const response = await fetch(`/api/routes/${routeId}/stops/${stop.id}`, {
         method: "PATCH",
@@ -712,7 +744,7 @@ function VisitModal({ routeId, stop, products, onClose, onSaved }: VisitModalPro
                 <PriorityBadge level={stop.storePriority} short />
               ) : null}
               <span className="rounded-full bg-slate-100 px-2.5 py-1 font-medium">
-                Stok awal formulir = stok terakhir tercatat
+                Stok awal formulir = stok terakhir tercatat · Human-in-the-Loop: sesuaikan order dengan kondisi lapangan
               </span>
             </div>
 
@@ -753,13 +785,13 @@ function VisitModal({ routeId, stop, products, onClose, onSaved }: VisitModalPro
                     </div>
                   </div>
 
-                  <div className="mt-3 grid grid-cols-2 gap-3">
+                  <div className="mt-3 grid grid-cols-1 gap-3 sm:grid-cols-3">
                     <div>
                       <label
                         htmlFor={`actual-${product.productId}`}
                         className="text-[11px] font-semibold text-slate-600"
                       >
-                        Stok aktual di warung (unit)
+                        Sisa stok fisik (unit)
                       </label>
                       <input
                         id={`actual-${product.productId}`}
@@ -770,6 +802,27 @@ function VisitModal({ routeId, stop, products, onClose, onSaved }: VisitModalPro
                         value={draft[product.productId]?.actualStock ?? ""}
                         onChange={(event) =>
                           updateDraft(product.productId, "actualStock", event.target.value)
+                        }
+                        disabled={busy}
+                        className="mt-1 w-full rounded-xl border border-slate-300 bg-white px-3 py-2 text-sm font-semibold text-slate-900 shadow-sm transition focus:border-brand-500 focus:ring-4 focus:ring-brand-500/15 focus:outline-none disabled:opacity-60"
+                      />
+                    </div>
+                    <div>
+                      <label
+                        htmlFor={`sold-${product.productId}`}
+                        className="text-[11px] font-semibold text-slate-600"
+                      >
+                        Terjual sejak kunjungan lalu (unit)
+                      </label>
+                      <input
+                        id={`sold-${product.productId}`}
+                        type="number"
+                        min={0}
+                        step={1}
+                        inputMode="numeric"
+                        value={draft[product.productId]?.soldQuantity ?? "0"}
+                        onChange={(event) =>
+                          updateDraft(product.productId, "soldQuantity", event.target.value)
                         }
                         disabled={busy}
                         className="mt-1 w-full rounded-xl border border-slate-300 bg-white px-3 py-2 text-sm font-semibold text-slate-900 shadow-sm transition focus:border-brand-500 focus:ring-4 focus:ring-brand-500/15 focus:outline-none disabled:opacity-60"
@@ -800,15 +853,45 @@ function VisitModal({ routeId, stop, products, onClose, onSaved }: VisitModalPro
 
                   {product.predictedDemand !== null ? (
                     <p className="mt-2 text-[11px] leading-relaxed text-slate-500">
-                      Prediksi permintaan {formatNumber(product.predictedDemand, 1)}{" "}
-                      unit · stok saat ini {formatNumber(product.currentStock)} unit
+                      Prediksi permintaan 7 hari (Random Forest){" "}
+                      {formatNumber(product.predictedDemand, 1)} unit · stok saat ini{" "}
+                      {formatNumber(product.currentStock)} unit
                       {product.priorityLevel === "rendah"
-                        ? " · stok masih mencukupi"
+                        ? " · stok masih mencukupi (Aman)"
                         : ""}
                     </p>
                   ) : null}
                 </div>
               ))}
+            </div>
+
+            <div>
+              <label htmlFor="visit-status" className="text-xs font-semibold text-slate-700">
+                Status kunjungan
+              </label>
+              <div className="mt-2 grid grid-cols-3 gap-2" role="group" aria-label="Status kunjungan">
+                {(Object.keys(STOP_STATUS_LABELS) as StopStatus[]).map((option) => (
+                  <button
+                    key={option}
+                    type="button"
+                    onClick={() => setStatus(option)}
+                    aria-pressed={status === option}
+                    disabled={busy}
+                    className={cn(
+                      "rounded-xl border px-3 py-2 text-xs font-semibold transition disabled:opacity-60",
+                      status === option
+                        ? option === "done"
+                          ? "border-emerald-500 bg-emerald-50 text-emerald-800 ring-2 ring-emerald-500/20"
+                          : option === "postponed"
+                            ? "border-amber-500 bg-amber-50 text-amber-800 ring-2 ring-amber-500/20"
+                            : "border-brand-500 bg-brand-50 text-brand-700 ring-2 ring-brand-500/20"
+                        : "border-slate-300 bg-white text-slate-600 hover:bg-slate-50",
+                    )}
+                  >
+                    {STOP_STATUS_LABELS[option]}
+                  </button>
+                ))}
+              </div>
             </div>
 
             <div>
@@ -844,23 +927,23 @@ function VisitModal({ routeId, stop, products, onClose, onSaved }: VisitModalPro
               Batal
             </button>
 
-            {!stop.isVisited ? (
-              <button
-                type="submit"
-                onClick={() => {
-                  intentRef.current = "save";
-                }}
-                disabled={busy}
-                className="inline-flex items-center justify-center gap-2 rounded-xl border border-slate-300 bg-white px-4 py-2.5 text-sm font-semibold text-slate-800 shadow-sm transition hover:bg-slate-50 disabled:cursor-not-allowed disabled:opacity-60"
-              >
-                {submitting === "save" ? (
-                  <LoaderCircle className="size-4 animate-spin" aria-hidden="true" />
-                ) : (
-                  <Save className="size-4" aria-hidden="true" />
-                )}
-                {submitting === "save" ? "Menyimpan..." : "Simpan Stok & Order"}
-              </button>
-            ) : null}
+            <button
+              type="submit"
+              onClick={() => {
+                intentRef.current = "save";
+              }}
+              disabled={busy}
+              className="inline-flex items-center justify-center gap-2 rounded-xl border border-slate-300 bg-white px-4 py-2.5 text-sm font-semibold text-slate-800 shadow-sm transition hover:bg-slate-50 disabled:cursor-not-allowed disabled:opacity-60"
+            >
+              {submitting === "save" ? (
+                <LoaderCircle className="size-4 animate-spin" aria-hidden="true" />
+              ) : (
+                <Save className="size-4" aria-hidden="true" />
+              )}
+              {submitting === "save"
+                ? "Menyimpan..."
+                : `Simpan (${STOP_STATUS_LABELS[status]})`}
+            </button>
 
             <button
               type="submit"

@@ -2,8 +2,6 @@ import type { Metadata } from "next";
 import Link from "next/link";
 import { connection } from "next/server";
 import {
-  CheckCircle2,
-  Circle,
   Download,
   FileSpreadsheet,
   History,
@@ -12,8 +10,13 @@ import {
   TriangleAlert,
 } from "lucide-react";
 
+import { ModelEvaluation } from "@/components/admin/model-evaluation";
 import { PrintButton } from "@/components/admin/print-button";
-import { PriorityBadge, RouteStatusBadge } from "@/components/ui/status-badge";
+import {
+  PriorityBadge,
+  RouteStatusBadge,
+  StopStatusBadge,
+} from "@/components/ui/status-badge";
 import {
   ALL_ROUTE_STATUSES,
   ROUTE_STATUS_LABELS,
@@ -86,6 +89,7 @@ export default async function LaporanPage({ searchParams }: LaporanPageProps) {
   if (routeDateStr) routeQuery.set("routeDate", routeDateStr);
   if (status) routeQuery.set("status", status);
   const predictionCsvHref = "/api/reports/export?dataset=prediksi";
+  const evaluationCsvHref = "/api/reports/export?dataset=evaluasi";
   const routeCsvHref = `/api/reports/export?${routeQuery.toString()}`;
 
   const totalStops = routes.reduce((total, route) => total + route.totalStops, 0);
@@ -116,19 +120,19 @@ export default async function LaporanPage({ searchParams }: LaporanPageProps) {
       className: "text-slate-900",
     },
     {
-      label: "Prioritas tinggi",
+      label: "Risiko Kritis",
       value: formatNumber(summary.priorityCounts.tinggi),
       unit: "kombinasi",
       className: "text-rose-700",
     },
     {
-      label: "Prioritas sedang",
+      label: "Risiko Sedang",
       value: formatNumber(summary.priorityCounts.sedang),
       unit: "kombinasi",
       className: "text-amber-700",
     },
     {
-      label: "Prioritas rendah",
+      label: "Aman",
       value: formatNumber(summary.priorityCounts.rendah),
       unit: "kombinasi",
       className: "text-emerald-700",
@@ -140,21 +144,21 @@ export default async function LaporanPage({ searchParams }: LaporanPageProps) {
       className: "text-brand-700",
     },
     {
-      label: "Estimasi nilai restock",
-      value: formatRupiah(report.estimatedRestockValue),
+      label: "Estimasi lost sales dicegah",
+      value: formatRupiah(summary.preventedLostSalesValue),
       unit: "",
       className: "text-slate-900",
     },
     {
-      label: "Akurasi model (MAE)",
-      value: evaluation && evaluation.mae !== null ? formatNumber(evaluation.mae, 2) : "—",
-      unit: "unit/minggu",
+      label: "Akurasi model (MAE / RMSE)",
+      value: evaluation && evaluation.mae !== null ? `${formatNumber(evaluation.mae, 2)} / ${evaluation.rmse !== null ? formatNumber(evaluation.rmse, 2) : "—"}` : "—",
+      unit: "unit",
       className: "text-slate-900",
     },
     {
-      label: "Holdout MAE",
-      value: evaluation?.holdoutWeekNumber ? `ISO ${evaluation.holdoutWeekNumber}` : "—",
-      unit: evaluation ? `${evaluation.samples} sampel` : "",
+      label: "Akurasi model (MAPE)",
+      value: evaluation && evaluation.mape !== null ? formatNumber(evaluation.mape, 2) : "—",
+      unit: evaluation ? `% · baseline ${evaluation.baselineMape !== null ? formatNumber(evaluation.baselineMape, 2) : "—"}%` : "",
       className: "text-slate-900",
     },
   ];
@@ -196,6 +200,13 @@ export default async function LaporanPage({ searchParams }: LaporanPageProps) {
             >
               <Download className="size-4" aria-hidden="true" />
               CSV Prediksi
+            </a>
+            <a
+              href={evaluationCsvHref}
+              className="inline-flex items-center justify-center gap-2 rounded-xl border border-white/25 bg-white/10 px-4 py-2.5 text-sm font-semibold text-white shadow-sm backdrop-blur transition hover:border-white/40 hover:bg-white/20 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-white"
+            >
+              <Download className="size-4" aria-hidden="true" />
+              CSV Evaluasi Model
             </a>
             <a
               href={routeCsvHref}
@@ -348,6 +359,11 @@ export default async function LaporanPage({ searchParams }: LaporanPageProps) {
         )}
       </section>
 
+      {/* 1b. Evaluasi akurasi model AI (MAE/RMSE/MAPE + contoh tepat vs meleset) */}
+      <div className="print:break-inside-avoid">
+        <ModelEvaluation snapshot={snapshot} />
+      </div>
+
       {/* 2. Tabel prediksi */}
       <section
         aria-labelledby="tabel-prediksi"
@@ -379,8 +395,9 @@ export default async function LaporanPage({ searchParams }: LaporanPageProps) {
                   <th scope="col" className="px-3 py-2.5 text-right">Stok</th>
                   <th scope="col" className="px-3 py-2.5 text-right">Prediksi</th>
                   <th scope="col" className="px-3 py-2.5 text-right">Safety</th>
+                  <th scope="col" className="px-3 py-2.5 text-right">DoSS</th>
                   <th scope="col" className="px-3 py-2.5 text-right">Rekomendasi</th>
-                  <th scope="col" className="px-3 py-2.5 text-right">Prioritas</th>
+                  <th scope="col" className="px-3 py-2.5 text-right">Risiko OOS</th>
                   <th scope="col" className="px-5 py-2.5 text-right sm:px-6 print:px-1.5">MAE</th>
                 </tr>
               </thead>
@@ -410,6 +427,9 @@ export default async function LaporanPage({ searchParams }: LaporanPageProps) {
                     </td>
                     <td className="px-3 py-2.5 text-right font-mono text-slate-500 print:px-1.5 print:py-1">
                       {formatNumber(item.safetyStock)}
+                    </td>
+                    <td className="px-3 py-2.5 text-right font-mono text-slate-600 print:px-1.5 print:py-1">
+                      {item.daysOfSupply !== null ? `${formatNumber(item.daysOfSupply, 1)} h` : "∞"}
                     </td>
                     <td className="px-3 py-2.5 text-right font-mono font-bold text-brand-700 print:px-1.5 print:py-1">
                       {formatNumber(item.recommendedRestock, 2)}
@@ -540,7 +560,7 @@ export default async function LaporanPage({ searchParams }: LaporanPageProps) {
               <dl className="grid grid-cols-2 gap-3 px-5 py-4 sm:grid-cols-4 sm:px-6 print:px-3 print:py-2.5">
                 {[
                   { label: "Rute awal", value: `${formatNumber(route.initialDistanceKm, 2)} km` },
-                  { label: "Rute optimal (NN + Haversine)", value: `${formatNumber(route.optimizedDistanceKm, 2)} km` },
+                  { label: "Rute optimal (Weighted NN + Haversine)", value: `${formatNumber(route.optimizedDistanceKm, 2)} km` },
                   {
                     label: "Penghematan",
                     value: `${formatNumber(route.savingsKm, 2)} km (${formatNumber(route.savingsPercent, 2)}%)`,
@@ -612,17 +632,10 @@ export default async function LaporanPage({ searchParams }: LaporanPageProps) {
                           )}
                         </td>
                         <td className="px-3 py-3 print:px-2 print:py-1.5">
-                          {stop.isVisited ? (
-                            <span className="inline-flex items-center gap-1 font-semibold text-emerald-700">
-                              <CheckCircle2 className="size-3.5" aria-hidden="true" />
-                              Selesai
-                            </span>
-                          ) : (
-                            <span className="inline-flex items-center gap-1 text-slate-500">
-                              <Circle className="size-3.5" aria-hidden="true" />
-                              Belum
-                            </span>
-                          )}
+                          <StopStatusBadge
+                            status={stop.status}
+                            className="print:px-1.5 print:py-0 print:text-[9px] print:ring-0"
+                          />
                         </td>
                         <td className="px-5 py-3 sm:px-6 print:px-2 print:py-1.5">
                           {stop.items.length > 0 ? (
@@ -637,7 +650,7 @@ export default async function LaporanPage({ searchParams }: LaporanPageProps) {
                                   </span>
                                   <span className="text-slate-500">
                                     {" "}
-                                    — stok {item.actualStock}, order{" "}
+                                    — stok {item.actualStock}, terjual {item.soldQuantity}, order{" "}
                                     <span className="font-semibold text-brand-700">
                                       {item.orderQuantity}
                                     </span>{" "}

@@ -1,11 +1,11 @@
 /**
  * Seeder database UniStock AI.
  *
- * Menghasilkan data dummy realistis:
- *   - 2 akun pengguna (1 Admin, 1 Sales Lapangan) dengan kata sandi ter-hash bcrypt
- *   - 10 toko/warung di Denpasar Selatan beserta koordinat GPS
- *   - 6 produk SKU Unilever (harga satuan + safety stock)
- *   - 480 baris histori penjualan mingguan (10 toko × 6 produk × 8 minggu)
+ * Menghasilkan data dummy realistis (sesuai PRD tahap 1):
+ *   - 3 akun pengguna (1 Admin/Area Manager, 2 Sales Lapangan) dengan kata sandi ter-hash bcrypt
+ *   - 25 toko/warung General Trade di Denpasar Selatan beserta koordinat GPS, tier & pemilik
+ *   - 15 produk SKU Unilever (merek, kategori, harga satuan, safety stock)
+ *   - 4.500 baris histori penjualan mingguan (25 toko × 15 produk × 12 minggu)
  *
  * Jalankan dengan:  npm run db:seed
  * (atau otomatis lewat: npm run db:setup / npm run db:reset)
@@ -51,6 +51,7 @@ async function resetDatabase(prisma: PrismaClient): Promise<void> {
     prisma.visitRouteStop.deleteMany(),
     prisma.visitRoute.deleteMany(),
     prisma.activityLog.deleteMany(),
+    prisma.predictionEvalSample.deleteMany(),
     prisma.restockPrediction.deleteMany(),
     prisma.predictionRun.deleteMany(),
     prisma.salesHistory.deleteMany(),
@@ -91,6 +92,7 @@ async function seedProductsData(prisma: PrismaClient): Promise<Map<string, numbe
     data: seedProducts.map((product) => ({
       skuCode: product.skuCode,
       name: product.name,
+      brand: product.brand,
       category: product.category,
       unitPrice: product.unitPrice,
       safetyStock: product.safetyStock,
@@ -112,9 +114,11 @@ async function seedStoresData(
     data: seedStores.map((store) => ({
       storeCode: store.storeCode,
       name: store.name,
+      ownerName: store.ownerName,
       address: store.address,
       latitude: store.latitude,
       longitude: store.longitude,
+      tier: store.tier,
       assignedSalesId: store.assignedSalesEmail
         ? (usersByEmail.get(store.assignedSalesEmail.toLowerCase())?.id ?? null)
         : null,
@@ -161,6 +165,7 @@ async function seedSalesHistoryData(
         weekNumber: record.weekNumber,
         currentStock: record.currentStock,
         unitsSold: record.unitsSold,
+        restockOrdered: record.restockOrdered,
         recordedAt: record.recordedAt,
       };
     },

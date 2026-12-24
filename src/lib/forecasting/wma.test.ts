@@ -112,19 +112,21 @@ describe("calculateRecommendedRestock", () => {
   });
 });
 
-describe("getPriorityLevel (ambang PRD 4.1)", () => {
-  it("tinggi bila stok <= 20% prediksi", () => {
-    assert.equal(getPriorityLevel(2, 10), "tinggi"); // tepat 20%
-    assert.equal(getPriorityLevel(0, 10), "tinggi");
+describe("getPriorityLevel (risiko OOS berbasis days of supply, PRD 6.1)", () => {
+  // Prediksi 14 unit / 7 hari = 2 unit per hari.
+  it("Kritis (tinggi) bila stok < 2 hari penjualan", () => {
+    assert.equal(getPriorityLevel(0, 14), "tinggi");
+    assert.equal(getPriorityLevel(3, 14), "tinggi"); // 1,5 hari
   });
 
-  it("sedang bila stok 21% - 50% prediksi", () => {
-    assert.equal(getPriorityLevel(2.1, 10), "sedang");
-    assert.equal(getPriorityLevel(5, 10), "sedang"); // tepat 50%
+  it("Sedang bila stok 2–4 hari penjualan", () => {
+    assert.equal(getPriorityLevel(4, 14), "sedang"); // tepat 2 hari
+    assert.equal(getPriorityLevel(7, 14), "sedang"); // 3,5 hari
   });
 
-  it("rendah bila stok > 50% prediksi", () => {
-    assert.equal(getPriorityLevel(5.1, 10), "rendah");
+  it("Aman (rendah) bila stok >= 4 hari penjualan", () => {
+    assert.equal(getPriorityLevel(8, 14), "rendah"); // tepat 4 hari
+    assert.equal(getPriorityLevel(30, 14), "rendah");
   });
 });
 

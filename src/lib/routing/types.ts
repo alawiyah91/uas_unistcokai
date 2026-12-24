@@ -1,4 +1,4 @@
-import type { PriorityLevel, RouteStatus } from "../constants";
+import type { PriorityLevel, RouteStatus, StopStatus } from "../constants";
 
 /** Informasi titik awal (depot) rute. */
 export type RouteDepot = {
@@ -8,10 +8,10 @@ export type RouteDepot = {
   longitude: number;
 };
 
-/** Sebaran prioritas produk sebuah toko pada snapshot prediksi restock saat ini. */
+/** Sebaran prioritas produk sebuah toko pada snapshot prediksi restock terbaru. */
 export type StorePriorityCounts = Record<PriorityLevel, number>;
 
-/** Hasil pencatatan kunjungan (F-06) untuk satu produk di sebuah perhentian. */
+/** Hasil pencatatan kunjungan (FR-03) untuk satu produk di sebuah perhentian. */
 export type VisitStopItemRecord = {
   id: number;
   productId: number;
@@ -20,6 +20,8 @@ export type VisitStopItemRecord = {
   category: string;
   /** Sisa stok aktual hasil stock opname di warung (unit). */
   actualStock: number;
+  /** Jumlah barang terjual sejak kunjungan/minggu terakhir (unit). */
+  soldQuantity: number;
   /** Jumlah barang yang dipesan untuk restock (unit). */
   orderQuantity: number;
   recordedAt: string;
@@ -42,17 +44,22 @@ export type VisitRouteStopItem = {
   storeId: number;
   storeCode: string;
   storeName: string;
+  storeTier: string | null;
   address: string;
   latitude: number;
   longitude: number;
   /** Jarak dari titik sebelumnya (depot untuk urutan 1), km. */
   distanceFromPrevKm: number;
+  /** Skor urgensi OOS toko saat rute dibuat (Weighted Nearest Neighbor). */
+  urgencyScore: number | null;
+  /** Status kunjungan: pending (Belum Dikunjungi) | done (Selesai) | postponed (Tertunda). */
+  status: StopStatus;
   isVisited: boolean;
   notes: string | null;
   /** Prioritas toko = prioritas tertinggi dari produknya pada snapshot prediksi (null bila tidak ada prediksi). */
   storePriority: PriorityLevel | null;
   priorityCounts: StorePriorityCounts;
-  /** Hasil pencatatan stok aktual & order restock oleh sales (kosong bila belum dikunjungi). */
+  /** Hasil pencatatan stok aktual, penjualan & order restock oleh sales (kosong bila belum dikunjungi). */
   items: VisitStopItemRecord[];
   /** Riwayat pembaruan kunjungan terbaru (maks. 5) — riwayat lengkap ada di visit_stop_logs. */
   logs: VisitStopLogSummary[];
@@ -67,9 +74,9 @@ export type VisitRouteItem = {
   /** Tanggal rute, format YYYY-MM-DD. */
   routeDate: string;
   status: RouteStatus;
-  /** Jarak rute awal (urutan default toko berdasarkan kode toko), km. */
+  /** Jarak rute awal/statis (urutan alfabetis nama toko), km. */
   initialDistanceKm: number;
-  /** Jarak rute optimal hasil Nearest Neighbor Heuristic, km. */
+  /** Jarak rute optimal hasil Weighted Nearest Neighbor Heuristic + Haversine, km. */
   optimizedDistanceKm: number;
   savingsKm: number;
   savingsPercent: number;
@@ -107,6 +114,6 @@ export type GeneratedRouteResult = {
    * Rute lama TIDAK dihapus — statusnya diarsipkan menjadi "replaced".
    */
   replacedRouteIds: number[];
-  /** Jumlah toko prioritas tinggi/sedang yang menjadi kandidat perhentian. */
+  /** Jumlah toko berisiko Kritis/Sedang yang menjadi kandidat perhentian. */
   candidateStoreCount: number;
 };

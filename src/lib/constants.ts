@@ -49,10 +49,11 @@ export const ALL_PRIORITY_LEVELS: PriorityLevel[] = [
   PRIORITY_LEVELS.LOW,
 ];
 
+/** Label risiko OOS sesuai PRD: tinggi = Kritis, sedang = Sedang, rendah = Aman. */
 export const PRIORITY_LABELS: Record<PriorityLevel, string> = {
-  tinggi: "Prioritas Tinggi",
-  sedang: "Prioritas Sedang",
-  rendah: "Prioritas Rendah",
+  tinggi: "Kritis",
+  sedang: "Sedang",
+  rendah: "Aman",
 };
 
 /** Urutan tampilan prioritas (semakin kecil = semakin mendesak). */
@@ -67,27 +68,58 @@ export function isPriorityLevel(value: string): value is PriorityLevel {
 }
 
 /**
- * Ambang rasio stok terhadap prediksi permintaan (sesuai PRD bagian 4.1):
- *   stok <= 20% prediksi           -> tinggi
- *   20% < stok <= 50% prediksi     -> sedang
- *   stok > 50% prediksi            -> rendah
+ * Ambang risiko OOS berdasarkan DAYS OF SUPPLY — stok saat ini dibagi rata-rata
+ * penjualan harian (prediksi 7 hari / 7) — sesuai PRD 6.1:
+ *   stok < 2 hari penjualan   -> tinggi / Kritis
+ *   2–4 hari penjualan        -> sedang
+ *   >= 4 hari penjualan       -> rendah / Aman
  */
 export const PRIORITY_THRESHOLDS = {
-  HIGH_MAX_RATIO: 0.2,
-  MEDIUM_MAX_RATIO: 0.5,
+  CRITICAL_DAYS: 2,
+  WARNING_DAYS: 4,
 } as const;
 
-/** Menentukan prioritas restock dari stok saat ini & prediksi permintaan. */
+/** Days of supply: berapa hari stok saat ini mampu menutup prediksi permintaan. */
+export function getDaysOfSupply(
+  currentStock: number,
+  predictedDemand: number,
+): number {
+  const dailyDemand = predictedDemand / 7;
+  if (!(dailyDemand > 0)) return currentStock > 0 ? Infinity : 0;
+  return currentStock / dailyDemand;
+}
+
+/** Menentukan risiko OOS (Kritis/Sedang/Aman) dari stok saat ini & prediksi 7 hari. */
 export function getPriorityLevel(
   currentStock: number,
   predictedDemand: number,
 ): PriorityLevel {
-  const ratio =
-    predictedDemand > 0 ? currentStock / predictedDemand : currentStock > 0 ? Infinity : 0;
+  const daysOfSupply = getDaysOfSupply(currentStock, predictedDemand);
 
-  if (ratio <= PRIORITY_THRESHOLDS.HIGH_MAX_RATIO) return PRIORITY_LEVELS.HIGH;
-  if (ratio <= PRIORITY_THRESHOLDS.MEDIUM_MAX_RATIO) return PRIORITY_LEVELS.MEDIUM;
+  if (daysOfSupply < PRIORITY_THRESHOLDS.CRITICAL_DAYS) return PRIORITY_LEVELS.HIGH;
+  if (daysOfSupply < PRIORITY_THRESHOLDS.WARNING_DAYS) return PRIORITY_LEVELS.MEDIUM;
   return PRIORITY_LEVELS.LOW;
+}
+
+// ---------------------------------------------------------------------------
+// Status kunjungan per perhentian (visit_route_stops.status)
+// ---------------------------------------------------------------------------
+export const STOP_STATUSES = {
+  PENDING: "pending",
+  DONE: "done",
+  POSTPONED: "postponed",
+} as const;
+
+export type StopStatus = (typeof STOP_STATUSES)[keyof typeof STOP_STATUSES];
+
+export const STOP_STATUS_LABELS: Record<StopStatus, string> = {
+  pending: "Belum Dikunjungi",
+  done: "Selesai",
+  postponed: "Tertunda",
+};
+
+export function isStopStatus(value: string): value is StopStatus {
+  return value === "pending" || value === "done" || value === "postponed";
 }
 
 // ---------------------------------------------------------------------------
@@ -140,12 +172,38 @@ export const DEPOT = {
 // Parameter model AI (dipakai pada modul forecasting & routing)
 // ---------------------------------------------------------------------------
 export const FORECAST = {
-  /** Jumlah minggu histori yang dipakai model Weighted Moving Average. */
-  WMA_WINDOW: 8,
-  /** Bobot WMA terbaru → terlama (jumlah = 8, ternormalisasi saat dihitung). */
-  WMA_WEIGHTS: [8, 7, 6, 5, 4, 3, 2, 1],
-  /** Minimal minggu histori agar prediksi dianggap valid. */
+  /** Model utama (PRD 6.1): Random Forest Regressor deret waktu. */
+  MODEL_NAME: "Random Forest Regressor",
+  /** Baseline pembanding: Linear Regression per toko-SKU. */
+  BASELINE_NAME: "Linear Regression",
+  /** Jumlah minggu histori minimum & maksimum yang dipakai (PRD: 8–12 minggu). */
   MIN_HISTORY_WEEKS: 4,
+  MAX_HISTORY_WEEKS: 12,
+  /** Jumlah lag mingguan yang menjadi fitur model (lag 1..3 minggu). */
+  LAG_WEEKS: 3,
+  /** Proporsi data uji (20% data uji / 80% data latih). */
+  TEST_RATIO: 0.2,
+  /** Hyperparameter Random Forest Regressor. */
+  RF_TREES: 20,
+  RF_MAX_DEPTH: 5,
+  RF_MIN_SAMPLES_LEAF: 10,
+  RF_FEATURE_SUBSET: 4,
+  RF_SEED: 2026,
+  /** Weighted Moving Average — dipakai untuk backtest MAE per baris (pembanding). */
+  WMA_WINDOW: 8,
+  WMA_WEIGHTS: [8, 7, 6, 5, 4, 3, 2, 1],
+} as const;
+
+/** Parameter optimasi rute berbobot urgensi (Weighted Nearest Neighbor). */
+export const ROUTE_URGENCY = {
+  /** Bobot urgensi (lambda): makin besar, makin mengutamakan toko Kritis. */
+  WEIGHT: 1.5,
+  /** Bobot skor per tingkat risiko produk untuk skor urgensi toko. */
+  LEVEL_WEIGHT: { tinggi: 3, sedang: 2, rendah: 1 },
+  /** Bonus urgensi untuk produk yang stoknya habis (0 unit). */
+  OUT_OF_STOCK_BONUS: 2,
+  /** Nilai ekuivalen km untuk toko dengan skor urgensi maksimum (sebelum × lambda). */
+  URGENCY_KM_EQUIVALENT: 3,
 } as const;
 
 export const ROUTE_OPTIMIZATION = {
