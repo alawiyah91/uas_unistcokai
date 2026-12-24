@@ -1,3 +1,4 @@
+import { revalidatePath } from "next/cache";
 import { connection, type NextRequest } from "next/server";
 
 import { readJsonObjectBody } from "@/lib/api/request";
@@ -22,9 +23,12 @@ import { VisitRecordingError, recordStopVisit } from "@/lib/routing/visits";
  *                  sales_history.current_stock catatan terbaru toko-produk,
  *   - isVisited -> tandai perhentian selesai / belum,
  *   - notes     -> catatan kunjungan,
- *   - status rute dihitung ulang (planned -> in_progress -> completed).
+ *   - status rute dihitung ulang (planned -> in_progress -> completed),
+ *   - FORECAST OTOMATIS: bila stok aktual berubah, sistem langsung membuat run
+ *     prediksi restock baru (WMA + MAE) untuk SEMUA toko-produk, termasuk toko
+ *     lain yang belum dikunjungi, lalu menyegarkan halaman Admin.
  *
- * Respons 200: { data: VisitRouteItem } (rute lengkap terbaru).
+ * Respons 200: { data: VisitRouteItem, meta: { autoForecast: AutoForecastInfo | null } }
  */
 export async function PATCH(
   request: NextRequest,
@@ -151,7 +155,7 @@ export async function PATCH(
   }
 
   try {
-    const updatedRoute = await recordStopVisit({
+    const { route: updatedRoute, autoForecast } = await recordStopVisit({
       routeId,
       stopId,
       items,
@@ -160,7 +164,15 @@ export async function PATCH(
       // Pelaku untuk riwayat kunjungan (visit_stop_logs) & jejak audit.
       actor: { userId: user.id, userName: user.name, userRole: user.role },
     });
-    return apiSuccess(updatedRoute);
+
+    // Segarkan cache halaman agar dashboard Admin/Supervisor, laporan, dan
+    // riwayat langsung mengikuti pembaruan terbaru dari Sales.
+    revalidatePath("/admin");
+    revalidatePath("/admin/laporan");
+    revalidatePath("/admin/riwayat");
+    revalidatePath("/sales");
+
+    return apiSuccess(updatedRoute, { autoForecast });
   } catch (error) {
     if (error instanceof VisitRecordingError) {
       return apiError(error.code, error.message, error.status, error.details);

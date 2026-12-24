@@ -761,7 +761,18 @@ Semua pembaruan di aplikasi disimpan sebagai **riwayat baru (append-only)**; dat
 - Rute yang sudah `in_progress`/`completed` tetap terkunci dari regenerasi (`409 ROUTE_LOCKED`), sehingga riwayat kunjungan yang sedang berjalan aman.
 - Batas tampilan: halaman riwayat menampilkan 100 aktivitas, 60 pembaruan kunjungan, 30 sesi prediksi terbaru; seluruh data tetap tersimpan di database dan dapat diunduh via CSV (aktivitas hingga 500 baris terbaru).
 
-### 9.6 Ringkasan halaman & endpoint
+### 9.6 Forecast otomatis setelah pembaruan Sales (dashboard Admin selalu mengikuti)
+
+- Saat Sales menyimpan kunjungan (`PATCH /api/routes/[id]/stops/[stopId]`) dan **stok aktual salah satu produk berubah**, server langsung menjalankan ulang model WMA + MAE untuk **seluruh kombinasi toko × produk** (60 kombinasi, termasuk toko-toko lain yang belum dikunjungi Sales) sebagai run prediksi baru dengan `trigger_source = "auto"` dan pelaku "<nama sales> (otomatis dari kunjungan)".
+- Jika Sales hanya mengubah catatan atau menandai kunjungan selesai **tanpa** mengubah stok aktual, forecast tidak dijalankan ulang (tidak ada run baru).
+- Respons PATCH menyertakan `meta.autoForecast` (`runId`, `generatedAt`, `mae`, `priorityCounts`, `totalRecommendedRestock`, `outOfStockCount`, `stockChangesCount`). Halaman Sales menampilkan pemberitahuan *"Forecast otomatis diperbarui (run #N) … Dashboard Admin langsung mengikuti"*.
+- **Dashboard Admin/Supervisor otomatis mengikuti data terbaru**:
+  - route handler memanggil `revalidatePath("/admin" | "/admin/laporan" | "/admin/riwayat" | "/sales")` setelah mutasi;
+  - komponen `AutoRefresh` (`src/components/admin/auto-refresh.tsx`) memanggil `router.refresh()` setiap 15 detik (dashboard) / 20 detik (riwayat) selama tab aktif, dan langsung menyegarkan saat tab kembali aktif — indikator **"Live · sinkron otomatis"** tampil di banner;
+  - KPI, grafik stok vs permintaan, sebaran prioritas, tabel rekomendasi, dan riwayat prediksi langsung memakai run terbaru.
+- Toko yang belum dikunjungi tetap mendapat prediksi terbaru dari data terakhirnya, sedangkan toko yang baru diperbarui memakai stok aktual hasil stock opname Sales; rekomendasi restock & prioritasnya dihitung ulang otomatis.
+
+### 9.7 Ringkasan halaman & endpoint
 
 | Jenis | Path | Akses |
 | --- | --- | --- |

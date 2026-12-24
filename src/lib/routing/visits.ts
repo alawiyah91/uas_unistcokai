@@ -1,5 +1,7 @@
 import { logActivity, type ActivityActor } from "../activity/logger";
 import { ROUTE_STATUSES, type RouteStatus } from "../constants";
+import { generateRestockPredictions } from "../forecasting/service";
+import type { PriorityCounts } from "../forecasting/types";
 import { prisma } from "../prisma";
 import { getVisitRouteById } from "./service";
 import type { VisitRouteItem } from "./types";
@@ -17,8 +19,32 @@ import type { VisitRouteItem } from "./types";
  *   - `sales_history.current_stock` catatan terbaru toko-produk ikut diperbarui
  *     sehingga prediksi restock berikutnya memakai stok aktual,
  *   - `visit_route_stops.is_visited` / `notes` diperbarui,
- *   - status rute dihitung ulang: planned -> in_progress -> completed.
+ *   - status rute dihitung ulang: planned -> in_progress -> completed,
+ *   - FORECAST OTOMATIS: bila stok aktual berubah, prediksi restock (WMA + MAE)
+ *     dihitung ulang untuk SELURUH kombinasi toko-produk sebagai run baru —
+ *     termasuk toko lain yang belum dikunjungi — sehingga dashboard Admin
+ *     langsung mengikuti data terbaru Sales.
  */
+
+/** Ringkasan forecast otomatis yang dipicu oleh pembaruan stok dari kunjungan Sales. */
+export type AutoForecastInfo = {
+  runId: number;
+  generatedAt: string;
+  mae: number | null;
+  holdoutWeekNumber: number | null;
+  totalPredictions: number;
+  priorityCounts: PriorityCounts;
+  totalRecommendedRestock: number;
+  outOfStockCount: number;
+  /** Jumlah produk yang stok aktualnya benar-benar berubah pada pembaruan ini. */
+  stockChangesCount: number;
+};
+
+export type RecordStopVisitResult = {
+  route: VisitRouteItem;
+  /** Terisi bila forecast otomatis dijalankan (ada perubahan stok aktual); null bila tidak. */
+  autoForecast: AutoForecastInfo | null;
+};
 
 export type StopVisitItemInput = {
   productId: number;
@@ -73,8 +99,18 @@ function isValidUnit(value: unknown): value is number {
  */
 export async function recordStopVisit(
   input: RecordStopVisitInput,
-): Promise<VisitRouteItem> {
+): Promise<RecordStopVisitResult> {
   const { routeId, stopId, items, notes, isVisited, actor } = input;
+
+  // Diisi selama transaksi; dipakai setelah commit untuk memicu forecast otomatis.
+  const stockChanges: Array<{
+    productId: number;
+    skuCode: string;
+    productName: string;
+    stockBefore: number | null;
+    stockAfter: number;
+  }> = [];
+  let stockChanged = false;
 
   if (items !== undefined) {
     if (!Array.isArray(items)) {
@@ -188,14 +224,6 @@ export async function recordStopVisit(
       );
     }
 
-    const stockChanges: Array<{
-      productId: number;
-      skuCode: string;
-      productName: string;
-      stockBefore: number | null;
-      stockAfter: number;
-    }> = [];
-
     if (items && items.length > 0) {
       const productIds = items.map((item) => item.productId);
       const knownProducts = await tx.product.findMany({
@@ -250,6 +278,9 @@ export async function recordStopVisit(
         });
 
         if (latestHistory) {
+          if (latestHistory.currentStock !== item.actualStock) {
+            stockChanged = true;
+          }
           await tx.salesHistory.update({
             where: { id: latestHistory.id },
             data: { currentStock: item.actualStock },
@@ -357,5 +388,51 @@ export async function recordStopVisit(
   if (!updatedRoute) {
     throw new Error(`Rute dengan id ${routeId} gagal dimuat setelah diperbarui.`);
   }
-  return updatedRoute;
+
+  // -------------------------------------------------------------------------
+  // FORECAST OTOMATIS
+  // Bila stok aktual berubah, jalankan ulang WMA + MAE untuk SEMUA kombinasi
+  // toko-produk (termasuk toko lain yang belum dikunjungi Sales) sebagai run
+  // prediksi baru. Kegagalan forecast tidak membatalkan penyimpanan kunjungan.
+  // -------------------------------------------------------------------------
+  let autoForecast: AutoForecastInfo | null = null;
+
+  if (stockChanged) {
+    try {
+      const forecastActor: ActivityActor = {
+        userId: actor?.userId ?? null,
+        userName: actor?.userName
+          ? `${actor.userName} (otomatis dari kunjungan)`
+          : "Sistem (otomatis dari kunjungan)",
+        userRole: actor?.userRole ?? "sales",
+      };
+
+      const result = await generateRestockPredictions({
+        actor: forecastActor,
+        source: "auto",
+      });
+      const snapshot = result.snapshot;
+
+      autoForecast = {
+        runId: result.runId,
+        generatedAt: snapshot.generatedAt ?? new Date().toISOString(),
+        mae: snapshot.evaluation?.mae ?? null,
+        holdoutWeekNumber: snapshot.evaluation?.holdoutWeekNumber ?? null,
+        totalPredictions: snapshot.summary.totalPredictions,
+        priorityCounts: snapshot.summary.priorityCounts,
+        totalRecommendedRestock: snapshot.summary.totalRecommendedRestock,
+        outOfStockCount: snapshot.summary.outOfStockCount,
+        stockChangesCount: stockChanges.filter(
+          (change) => change.stockBefore !== change.stockAfter,
+        ).length,
+      };
+    } catch (error) {
+      console.error(
+        "[UniStock AI] Gagal menjalankan forecast otomatis setelah kunjungan:",
+        error,
+      );
+    }
+  }
+
+  return { route: updatedRoute, autoForecast };
 }

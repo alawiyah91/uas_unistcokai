@@ -15,6 +15,7 @@ import {
   Route as RouteIcon,
   Save,
   ShoppingBag,
+  Sparkles,
   TrendingDown,
   TriangleAlert,
   Warehouse,
@@ -50,6 +51,19 @@ export type StopProductOption = {
   defaultOrder: number;
 };
 
+/** Ringkasan forecast otomatis yang dikembalikan PATCH kunjungan (meta.autoForecast). */
+type AutoForecastInfo = {
+  runId: number;
+  generatedAt: string;
+  mae: number | null;
+  holdoutWeekNumber: number | null;
+  totalPredictions: number;
+  priorityCounts: { tinggi: number; sedang: number; rendah: number };
+  totalRecommendedRestock: number;
+  outOfStockCount: number;
+  stockChangesCount: number;
+};
+
 type RouteWorkspaceProps = {
   route: VisitRouteItem;
   /** Peta produk per storeId untuk form kunjungan. */
@@ -66,6 +80,8 @@ export function RouteWorkspace({ route, stopProducts }: RouteWorkspaceProps) {
   // `key={route.id}` saat berpindah rute, dan hasil PATCH memperbarui state ini.
   const [currentRoute, setCurrentRoute] = useState(route);
   const [activeStopId, setActiveStopId] = useState<number | null>(null);
+  // Pemberitahuan forecast otomatis setelah stok aktual berubah.
+  const [autoForecast, setAutoForecast] = useState<AutoForecastInfo | null>(null);
 
   const activeStop = useMemo(
     () => currentRoute.stops.find((stop) => stop.id === activeStopId) ?? null,
@@ -83,8 +99,12 @@ export function RouteWorkspace({ route, stopProducts }: RouteWorkspaceProps) {
     0,
   );
 
-  function handleSaved(updatedRoute: VisitRouteItem) {
+  function handleSaved(
+    updatedRoute: VisitRouteItem,
+    forecast: AutoForecastInfo | null,
+  ) {
     setCurrentRoute(updatedRoute);
+    setAutoForecast(forecast);
     setActiveStopId(null);
     router.refresh();
   }
@@ -192,6 +212,42 @@ export function RouteWorkspace({ route, stopProducts }: RouteWorkspaceProps) {
           </div>
         ) : null}
       </section>
+
+      {autoForecast ? (
+        <div
+          role="status"
+          className="animate-rise flex items-start justify-between gap-3 rounded-2xl border border-emerald-200 bg-gradient-to-r from-emerald-50 via-white to-brand-50/70 px-4 py-3.5 text-sm text-emerald-900 shadow-sm sm:items-center"
+        >
+          <p className="flex items-start gap-2.5">
+            <span className="grid size-8 shrink-0 place-items-center rounded-lg bg-emerald-500 text-white shadow-sm shadow-emerald-500/30">
+              <Sparkles className="size-4" aria-hidden="true" />
+            </span>
+            <span className="leading-relaxed">
+              <span className="font-bold">
+                Forecast otomatis diperbarui (run #{autoForecast.runId}).
+              </span>{" "}
+              {autoForecast.stockChangesCount} stok berubah →{" "}
+              {autoForecast.totalPredictions} kombinasi toko × produk dihitung
+              ulang, termasuk toko yang belum dikunjungi: prioritas{" "}
+              {autoForecast.priorityCounts.tinggi} tinggi /{" "}
+              {autoForecast.priorityCounts.sedang} sedang /{" "}
+              {autoForecast.priorityCounts.rendah} rendah · MAE{" "}
+              {autoForecast.mae !== null ? formatNumber(autoForecast.mae, 2) : "—"}{" "}
+              · total rekomendasi{" "}
+              {formatNumber(autoForecast.totalRecommendedRestock, 1)} unit.
+              Dashboard Admin langsung mengikuti data terbaru ini.
+            </span>
+          </p>
+          <button
+            type="button"
+            onClick={() => setAutoForecast(null)}
+            aria-label="Tutup pemberitahuan forecast otomatis"
+            className="grid size-8 shrink-0 place-items-center rounded-lg text-emerald-700 transition hover:bg-emerald-100"
+          >
+            <X className="size-4" aria-hidden="true" />
+          </button>
+        </div>
+      ) : null}
 
       <div className="grid gap-4 xl:grid-cols-[1.12fr_1fr]">
         {/* Peta */}
@@ -488,7 +544,7 @@ type VisitModalProps = {
   stop: VisitRouteStopItem;
   products: StopProductOption[];
   onClose: () => void;
-  onSaved: (route: VisitRouteItem) => void;
+  onSaved: (route: VisitRouteItem, autoForecast: AutoForecastInfo | null) => void;
 };
 
 /** Modal pencatatan kunjungan: stok aktual, order restock, catatan, tandai selesai. */
@@ -592,7 +648,10 @@ function VisitModal({ routeId, stop, products, onClose, onSaved }: VisitModalPro
         return;
       }
 
-      onSaved(payload.data as VisitRouteItem);
+      onSaved(
+        payload.data as VisitRouteItem,
+        (payload?.meta?.autoForecast as AutoForecastInfo | null | undefined) ?? null,
+      );
     } catch {
       setError("Tidak dapat terhubung ke server. Periksa koneksi lalu coba lagi.");
     } finally {

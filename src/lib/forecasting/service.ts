@@ -69,10 +69,18 @@ export type GeneratePredictionsResult = {
   skipped: SkippedCombination[];
 };
 
+export type PredictionTriggerSource = "web" | "api" | "auto";
+
 export type GeneratePredictionsOptions = {
   now?: Date;
   /** Pelaku yang memicu prediksi (user sesi atau API Admin) untuk jejak audit. */
   actor?: ActivityActor;
+  /**
+   * Asal pemicu: "web" (tombol dashboard), "api" (API key), atau "auto"
+   * (otomatis setelah Sales memperbarui stok aktual di kunjungan).
+   * Default: "web" bila ada user sesi, selain itu "api".
+   */
+  source?: PredictionTriggerSource;
 };
 
 type HistoryPoint = {
@@ -272,6 +280,8 @@ export async function generateRestockPredictions(
 
   const generatedAt = options.now ?? new Date();
   const actor = options.actor;
+  const triggerSource: PredictionTriggerSource =
+    options.source ?? (actor?.userId ? "web" : "api");
 
   // Ringkasan & evaluasi MAE dihitung lebih dulu agar ikut tersimpan di prediction_runs.
   const priorityCounts = emptyPriorityCounts();
@@ -308,7 +318,7 @@ export async function generateRestockPredictions(
         generatedAt,
         triggeredBy: actor?.userId ?? null,
         triggeredByName: actor?.userName ?? null,
-        triggerSource: actor?.userId ? "web" : "api",
+        triggerSource,
         mae,
         holdoutWeekNumber: holdoutPrediction?.holdoutWeekNumber ?? null,
         evaluationSamples: holdoutErrors.length,
@@ -342,9 +352,10 @@ export async function generateRestockPredictions(
       action: "prediction.generate",
       entityType: "prediction_run",
       entityId: run.id,
-      summary: `Prediksi restock #${run.id} dijalankan: ${prepared.length} kombinasi · MAE ${mae === null ? "—" : mae.toFixed(2)} unit/minggu · prioritas ${priorityCounts.tinggi} tinggi / ${priorityCounts.sedang} sedang / ${priorityCounts.rendah} rendah`,
+      summary: `Prediksi restock #${run.id} ${triggerSource === "auto" ? "otomatis dijalankan setelah kunjungan Sales" : "dijalankan"}: ${prepared.length} kombinasi · MAE ${mae === null ? "—" : mae.toFixed(2)} unit/minggu · prioritas ${priorityCounts.tinggi} tinggi / ${priorityCounts.sedang} sedang / ${priorityCounts.rendah} rendah`,
       metadata: {
         runId: run.id,
+        triggerSource,
         generatedAt: generatedAt.toISOString(),
         mae,
         holdoutWeekNumber: holdoutPrediction?.holdoutWeekNumber ?? null,

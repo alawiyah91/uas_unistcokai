@@ -14,6 +14,7 @@ import {
 } from "lucide-react";
 
 import { AdminActions } from "@/components/admin/admin-actions";
+import { AutoRefresh } from "@/components/admin/auto-refresh";
 import { KpiCard } from "@/components/admin/kpi-card";
 import { PrioritySummaryCard } from "@/components/admin/priority-summary-card";
 import { StockDemandChart } from "@/components/admin/stock-demand-chart";
@@ -98,10 +99,15 @@ export default async function AdminDashboardPage() {
             </p>
           </div>
 
-          <AdminActions
-            hasPredictions={hasPredictions}
-            routeTodayStatus={routeToday?.status ?? null}
-          />
+          <div className="flex flex-col gap-2.5 sm:items-end">
+            {/* Sinkron otomatis: pembaruan dari Sales (kunjungan + forecast otomatis)
+                langsung tercermin tanpa reload manual. */}
+            <AutoRefresh intervalMs={15000} />
+            <AdminActions
+              hasPredictions={hasPredictions}
+              routeTodayStatus={routeToday?.status ?? null}
+            />
+          </div>
         </div>
       </section>
 

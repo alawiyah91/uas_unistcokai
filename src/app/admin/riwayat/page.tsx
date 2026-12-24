@@ -14,6 +14,7 @@ import {
   type LucideIcon,
 } from "lucide-react";
 
+import { AutoRefresh } from "@/components/admin/auto-refresh";
 import { RouteStatusBadge } from "@/components/ui/status-badge";
 import { ROUTE_STATUSES } from "@/lib/constants";
 import { listPredictionRuns } from "@/lib/forecasting/service";
@@ -135,7 +136,9 @@ export default async function RiwayatPage({ searchParams }: RiwayatPageProps) {
             </p>
           </div>
 
-          <div className="flex flex-wrap gap-2">
+          <div className="flex flex-col items-start gap-2.5 sm:items-end">
+            <AutoRefresh intervalMs={20000} />
+            <div className="flex flex-wrap gap-2">
             <a
               href="/api/reports/export?dataset=aktivitas"
               className="inline-flex items-center justify-center gap-2 rounded-xl border border-white/25 bg-white/10 px-4 py-2.5 text-sm font-semibold text-white shadow-sm backdrop-blur transition hover:border-white/40 hover:bg-white/20"
@@ -150,6 +153,7 @@ export default async function RiwayatPage({ searchParams }: RiwayatPageProps) {
               <Download className="size-4" aria-hidden="true" />
               CSV Prediksi Terbaru
             </a>
+            </div>
           </div>
         </div>
       </section>
@@ -307,8 +311,16 @@ export default async function RiwayatPage({ searchParams }: RiwayatPageProps) {
                       </td>
                       <td className="px-3 py-3.5 text-xs text-slate-600">
                         {run.triggeredByName ?? "—"}
-                        <span className="ml-1 text-[10px] text-slate-400 uppercase">
-                          {run.triggerSource}
+                        <span
+                          className={`ml-1 rounded px-1.5 py-0.5 text-[10px] font-bold uppercase ${
+                            run.triggerSource === "auto"
+                              ? "bg-violet-50 text-violet-700 ring-1 ring-violet-600/15"
+                              : "text-slate-400"
+                          }`}
+                        >
+                          {run.triggerSource === "auto"
+                            ? "otomatis"
+                            : run.triggerSource}
                         </span>
                       </td>
                       <td className="px-3 py-3.5 text-right font-mono font-semibold text-slate-800">
