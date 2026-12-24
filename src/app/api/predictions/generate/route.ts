@@ -12,9 +12,10 @@ import {
 
 /**
  * POST /api/predictions/generate
- * Menjalankan model Weighted Moving Average + evaluasi MAE atas seluruh
- * sales_history, lalu mengganti snapshot restock_predictions dengan hasil
- * terbaru (khusus Admin).
+ * Menjalankan model Random Forest Regressor (lag + fitur musiman) atas seluruh
+ * sales_history, mengevaluasi MAE/RMSE/MAPE pada data uji 20% (vs baseline
+ * Linear Regression), lalu menyimpan hasilnya sebagai RUN prediksi baru
+ * (prediction_runs + restock_predictions + prediction_eval_samples) — khusus Admin.
  *
  * Body tidak diperlukan. Respons 201:
  *   { data: PredictionSnapshot, meta: { skipped: SkippedCombination[] } }

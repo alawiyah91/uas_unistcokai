@@ -24,19 +24,19 @@ const HIGHLIGHTS = [
     icon: BrainCircuit,
     title: "Prediksi restock dengan AI",
     description:
-      "Weighted Moving Average + evaluasi MAE untuk merekomendasikan restock tiap toko.",
+      "Random Forest Regressor + evaluasi MAE/RMSE/MAPE untuk merekomendasikan restock tiap toko dan SKU.",
   },
   {
     icon: Route,
     title: "Rute kunjungan optimal",
     description:
-      "Nearest Neighbor Heuristic + Haversine menekan jarak tempuh harian sales.",
+      "Weighted Nearest Neighbor + Haversine memprioritaskan toko berisiko Kritis dan menekan jarak tempuh.",
   },
   {
     icon: MapPinned,
     title: "Peta & pencatatan lapangan",
     description:
-      "Sales memperbarui stok aktual, mencatat order, dan menandai kunjungan selesai.",
+      "Sales memperbarui stok fisik, jumlah terjual, order restock, dan status kunjungan (Belum / Selesai / Tertunda).",
   },
 ] as const;
 

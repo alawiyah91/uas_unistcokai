@@ -30,8 +30,9 @@ export const metadata: Metadata = {
     "General Trade",
     "prediksi restock",
     "optimasi rute sales",
-    "Weighted Moving Average",
-    "Nearest Neighbor",
+    "Random Forest Regressor",
+    "days of supply",
+    "Weighted Nearest Neighbor",
     "Haversine",
   ],
 };
