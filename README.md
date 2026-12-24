@@ -91,7 +91,13 @@ Kode: `src/lib/routing/nearest-neighbor.ts` (`weightedNearestNeighborOrder`) dan
   - tabel evaluasi (contoh tepat vs meleset) ditumpuk vertikal dan kolom tanggal disembunyikan di HP sehingga tidak perlu geser horizontal;
   - sidebar desktop & menu mobile dapat digulir (tidak terpotong di layar pendek); topbar boleh membungkus;
   - di layar desktop ≥ 1280px tidak ada tabel yang memerlukan scroll horizontal (dashboard, data master, riwayat, laporan).
-- **Audit otomatis** (`ui-clip-audit.mjs`, Chrome headless via CDP): 8 halaman utama × 6 lebar (1600, 1440, 1280, 1024, 768, 390) = **48/48 kombinasi bersih** — tidak ada teks terpotong leluhur ber-`overflow:hidden`, tidak ada teks keluar viewport, tidak ada overflow horizontal halaman, dan tidak ada tabel yang perlu digeser di desktop; modal kunjungan, modal data master, dan menu mobile juga bersih. Font terverifikasi termuat: `Manrope`, `Space Grotesk`, `JetBrains Mono`.
+- **Responsif mengikuti ukuran perangkat**:
+  - **HP kecil (≤ 479px)**: KPI 1 kolom; header ringkas + menu lipat; modal kunjungan & data master tampil sebagai *bottom sheet* (`max-h: 93dvh`, area isi bergulir, tombol aksi menempel di bawah dengan `safe-area-inset-bottom`); daftar perhentian Sales mengalir bersama halaman (tanpa kotak gulir ganda); grafik produk menampilkan label sumbu-X tiap 3 produk agar tidak berdesakan.
+  - **Ponsel besar / tablet potret (480–1023px)**: KPI 2 kolom; grafik menampilkan semua label produk; tabel lebar bergulir horizontal dengan petunjuk "geser tabel".
+  - **Tablet lanskap / laptop kecil (1024–1279px)**: sidebar 16rem + KPI 3 kolom; topbar/banner membungkus otomatis.
+  - **Laptop & desktop (≥ 1280px)**: sidebar 18rem, KPI 5 kolom pada ≥ 1536px, kontainer melebar hingga 88rem pada layar ≥ 1536px (mis. 1920px) sehingga ruang layar besar terpakai.
+  - Satuan tinggi dinamis `dvh` dipakai untuk kerangka aplikasi, halaman login, dan modal (tidak terpotong bilah URL browser mobile); sidebar & menu mobile dapat digulir; `viewport` sudah `device-width, initial-scale=1`.
+- **Audit otomatis** (`ui-clip-audit.mjs`, Chrome headless via CDP): 8 halaman utama × 14 lebar (320, 360, 390, 414, 480, 640, 768, 820, 1024, 1180, 1280, 1440, 1600, 1920) = **112/112 kombinasi bersih** — tidak ada teks terpotong leluhur ber-`overflow:hidden`, tidak ada teks keluar viewport, tidak ada overflow horizontal halaman, dan tidak ada tabel yang perlu digeser di desktop ≥ 1280px; modal kunjungan, modal data master, dan menu mobile juga bersih. Font terverifikasi termuat: `Manrope`, `Space Grotesk`, `JetBrains Mono`.
 
 ### 0.7 Verifikasi revisi PRD v2 (lokal)
 

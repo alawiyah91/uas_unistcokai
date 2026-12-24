@@ -39,7 +39,7 @@ const HIGHLIGHTS = [
 /** Halaman login FR-01 — satu pintu masuk; pengalihan peran ditangani Proxy. */
 export default function LoginPage() {
   return (
-    <main className="flex min-h-screen flex-col bg-slate-50 lg:grid lg:grid-cols-[1.05fr_1fr]">
+    <main className="flex min-h-dvh flex-col bg-slate-50 lg:grid lg:grid-cols-[1.05fr_1fr]">
       {/* Panel merek (desktop) */}
       <section className="relative hidden overflow-hidden bg-gradient-to-br from-slate-950 via-brand-950 to-slate-950 p-10 text-white lg:flex lg:flex-col lg:justify-between xl:p-14">
         <div aria-hidden="true" className="pointer-events-none absolute inset-0">

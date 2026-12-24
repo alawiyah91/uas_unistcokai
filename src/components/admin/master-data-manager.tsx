@@ -6,6 +6,7 @@ import {
   Building2,
   CircleAlert,
   LoaderCircle,
+  MoveHorizontal,
   Package,
   Pencil,
   Plus,
@@ -210,6 +211,12 @@ export function MasterDataManager({ initialData }: { initialData: MasterData }) 
           </button>
         </div>
       </div>
+
+      {/* Petunjuk gulir horizontal untuk layar < xl (tablet/laptop kecil) */}
+      <p className="flex items-center gap-1.5 text-[11px] leading-relaxed text-slate-500 xl:hidden">
+        <MoveHorizontal className="size-3.5 shrink-0 text-brand-500" aria-hidden="true" />
+        Tabel dapat digeser ke kiri/kanan untuk melihat semua kolom pada layar ini.
+      </p>
 
       {notice ? (
         <div
@@ -584,7 +591,7 @@ function MasterModal({ modal, salesOptions, categories, onClose, onSaved }: Mast
         role="dialog"
         aria-modal="true"
         aria-labelledby="master-modal-title"
-        className="animate-rise flex max-h-[93vh] w-full flex-col overflow-hidden rounded-t-3xl bg-white shadow-2xl shadow-slate-950/30 ring-1 ring-white/40 sm:max-w-2xl sm:rounded-3xl"
+        className="animate-rise flex max-h-[93dvh] w-full flex-col overflow-hidden rounded-t-3xl bg-white shadow-2xl shadow-slate-950/30 ring-1 ring-white/40 sm:max-w-2xl sm:rounded-3xl"
       >
         <header className="flex shrink-0 items-start justify-between gap-4 border-b border-slate-100 bg-gradient-to-r from-brand-50 via-white to-white px-5 py-4 sm:px-6">
           <div>
@@ -742,7 +749,7 @@ function MasterModal({ modal, salesOptions, categories, onClose, onSaved }: Mast
             ) : null}
           </div>
 
-          <footer className="flex shrink-0 flex-col gap-2 border-t border-slate-100 bg-white/90 px-5 py-4 backdrop-blur sm:flex-row sm:items-center sm:justify-end sm:px-6">
+          <footer className="flex shrink-0 flex-col gap-2 border-t border-slate-100 bg-white/90 px-5 pt-4 pb-[max(1rem,env(safe-area-inset-bottom))] backdrop-blur sm:flex-row sm:items-center sm:justify-end sm:px-6 sm:pb-4">
             <button type="button" onClick={onClose} disabled={submitting} className="inline-flex items-center justify-center rounded-xl px-4 py-2.5 text-sm font-semibold text-slate-600 transition hover:bg-slate-200/70 disabled:opacity-50">
               Batal
             </button>

@@ -1,6 +1,6 @@
 "use client";
 
-import { useState } from "react";
+import { useState, useSyncExternalStore } from "react";
 import {
   Bar,
   BarChart,
@@ -73,9 +73,27 @@ function ChartTooltip({
   );
 }
 
+/**
+ * Hook media query tanpa efek samping (SSR-safe): `false` saat server,
+ * lalu mengikuti lebar layar di browser.
+ */
+function useMediaQuery(query: string): boolean {
+  return useSyncExternalStore(
+    (onChange) => {
+      const media = window.matchMedia(query);
+      media.addEventListener("change", onChange);
+      return () => media.removeEventListener("change", onChange);
+    },
+    () => window.matchMedia(query).matches,
+    () => false,
+  );
+}
+
 /** Grafik batang perbandingan stok saat ini vs prediksi permintaan (Recharts). */
 export function StockDemandChart({ chart }: { chart: DemandChartData }) {
   const [mode, setMode] = useState<ChartMode>("product");
+  // Di layar sempit (HP), 15 label produk tidak muat berjajar → tampilkan tiap ke-3.
+  const isNarrow = useMediaQuery("(max-width: 640px)");
   const data = mode === "product" ? chart.byProduct : chart.byStore;
   const hasData = data.length > 0;
 
@@ -129,7 +147,7 @@ export function StockDemandChart({ chart }: { chart: DemandChartData }) {
                 dataKey="label"
                 tickLine={false}
                 axisLine={false}
-                interval={0}
+                interval={mode === "product" && isNarrow ? 2 : 0}
                 angle={mode === "product" ? -35 : 0}
                 textAnchor={mode === "product" ? "end" : "middle"}
                 height={mode === "product" ? 72 : 30}

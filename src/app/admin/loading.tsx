@@ -4,7 +4,7 @@ import { Skeleton } from "@/components/ui/skeleton";
 export default function AdminLoading() {
   return (
     <div
-      className="mx-auto w-full max-w-7xl space-y-6"
+      className="mx-auto w-full max-w-7xl space-y-6 2xl:max-w-[88rem]"
       role="status"
       aria-live="polite"
       aria-label="Memuat dashboard analitik"

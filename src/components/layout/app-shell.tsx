@@ -208,10 +208,12 @@ export function AppShell({ variant, user, children }: AppShellProps) {
   );
 
   return (
-    <div className="min-h-screen bg-slate-50 lg:flex">
+    <div className="min-h-dvh bg-slate-50 lg:flex">
       {/* Sidebar desktop — dapat digulir vertikal agar menu & kartu akun tidak
           pernah terpotong pada layar pendek */}
-      <aside className="scrollbar-slim fixed inset-y-0 left-0 z-40 hidden w-72 flex-col overflow-x-hidden overflow-y-auto border-r border-slate-200/80 bg-white px-5 py-6 lg:flex print:hidden">
+      {/* Lebar sidebar menyesuaikan perangkat: 16rem pada laptop kecil (lg),
+          18rem pada layar besar (xl+) agar area konten selalu lega. */}
+      <aside className="scrollbar-slim fixed inset-y-0 left-0 z-40 hidden w-64 flex-col overflow-x-hidden overflow-y-auto border-r border-slate-200/80 bg-white px-4 py-6 lg:flex xl:w-72 xl:px-5 print:hidden">
         {/* Dekorasi latar sidebar */}
         <div
           aria-hidden="true"
@@ -251,7 +253,7 @@ export function AppShell({ variant, user, children }: AppShellProps) {
         </div>
       </aside>
 
-      <div className="flex min-h-screen w-full min-w-0 flex-1 flex-col lg:pl-72 print:pl-0">
+      <div className="flex min-h-dvh w-full min-w-0 flex-1 flex-col lg:pl-64 xl:pl-72 print:pl-0">
         {/* Header mobile */}
         <header className="sticky top-0 z-30 flex h-16 items-center justify-between border-b border-slate-200/70 bg-white/85 px-4 backdrop-blur-xl lg:hidden print:hidden">
           <Link
@@ -285,7 +287,7 @@ export function AppShell({ variant, user, children }: AppShellProps) {
         {mobileOpen ? (
           <div
             id="mobile-nav"
-            className="scrollbar-slim animate-rise max-h-[calc(100dvh-4rem)] overflow-y-auto border-b border-slate-200 bg-gradient-to-b from-brand-50/60 via-white to-white px-4 py-4 shadow-lg shadow-slate-950/5 lg:hidden print:hidden"
+            className="scrollbar-slim animate-rise max-h-[calc(100dvh-4rem)] overflow-y-auto border-b border-slate-200 bg-gradient-to-b from-brand-50/60 via-white to-white px-4 pt-4 pb-[max(1rem,env(safe-area-inset-bottom))] shadow-lg shadow-slate-950/5 lg:hidden print:hidden"
           >
             {renderNav(() => setMobileOpen(false))}
             <div className="mt-4">{tipCard}</div>

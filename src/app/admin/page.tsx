@@ -79,7 +79,7 @@ export default async function AdminDashboardPage() {
   const outOfStockItems = data.outOfStockItems;
 
   return (
-    <div className="mx-auto w-full max-w-7xl space-y-6">
+    <div className="mx-auto w-full max-w-7xl space-y-6 2xl:max-w-[88rem]">
       {/* Banner judul + aksi cepat */}
       <section className="animate-rise relative overflow-hidden rounded-3xl bg-gradient-to-br from-brand-900 via-brand-700 to-brand-500 p-6 text-white shadow-xl shadow-brand-950/15 sm:p-8">
         <div aria-hidden="true" className="pointer-events-none absolute inset-0">
@@ -151,8 +151,9 @@ export default async function AdminDashboardPage() {
         </div>
       ) : null}
 
-      {/* KPI utama (PRD bagian 9) */}
-      <div className="grid gap-4 sm:grid-cols-2 xl:grid-cols-3 2xl:grid-cols-5">
+      {/* KPI utama (PRD bagian 9) — 1 kolom (HP kecil) → 2 (ponsel besar/tablet
+          potret) → 3 (tablet lanskap/laptop) → 5 (desktop lebar) */}
+      <div className="grid grid-cols-1 gap-4 min-[480px]:grid-cols-2 lg:grid-cols-3 2xl:grid-cols-5">
         <KpiCard
           label="Toko Berisiko Kritis"
           value={hasPredictions ? formatNumber(summary.criticalStoreCount) : "—"}
@@ -293,7 +294,12 @@ export default async function AdminDashboardPage() {
           </div>
 
           {data.topActions.length > 0 ? (
-            <div className="overflow-x-auto">
+            <>
+            <p className="flex items-center gap-1.5 border-b border-slate-100 bg-slate-50/60 px-5 py-2 text-[11px] text-slate-500 xl:hidden sm:px-6">
+              <ArrowRight className="size-3.5 shrink-0 text-brand-500" aria-hidden="true" />
+              Geser tabel ke samping untuk melihat semua kolom (Toko, Produk, Stok, Prediksi, Rekomendasi, Prioritas).
+            </p>
+            <div className="scrollbar-slim overflow-x-auto">
               <table className="w-full min-w-[560px] text-left text-sm">
                 <thead className="bg-slate-50/80 text-[11px] font-semibold tracking-wide text-slate-500 uppercase">
                   <tr>
@@ -353,6 +359,7 @@ export default async function AdminDashboardPage() {
                 </tbody>
               </table>
             </div>
+            </>
           ) : (
             <p className="px-6 py-10 text-center text-sm text-slate-500">
               Belum ada rekomendasi prioritas tinggi atau sedang. Jalankan

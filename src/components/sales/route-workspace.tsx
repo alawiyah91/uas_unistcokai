@@ -318,7 +318,9 @@ export function RouteWorkspace({ route, stopProducts }: RouteWorkspaceProps) {
             </span>
           </div>
 
-          <ol className="scrollbar-slim max-h-[680px] space-y-3 overflow-y-auto p-4 sm:p-5">
+          {/* Daftar perhentian: di HP/tablet mengalir bersama halaman (tanpa
+              kotak gulir ganda); di layar lebar dibatasi tinggi agar peta tetap terlihat. */}
+          <ol className="scrollbar-slim max-h-none space-y-3 p-4 sm:p-5 xl:max-h-[680px] xl:overflow-y-auto">
             {/* Depot: mulai */}
             <li className="relative flex items-center gap-3 overflow-hidden rounded-2xl bg-gradient-to-r from-slate-900 to-slate-800 px-4 py-3.5 text-white shadow-md shadow-slate-950/15">
               <div
@@ -705,7 +707,7 @@ function VisitModal({ routeId, stop, products, onClose, onSaved }: VisitModalPro
         role="dialog"
         aria-modal="true"
         aria-labelledby="visit-modal-title"
-        className="animate-rise relative flex max-h-[93vh] w-full flex-col overflow-hidden rounded-t-3xl bg-white shadow-2xl shadow-slate-950/30 ring-1 ring-white/40 sm:max-w-2xl sm:rounded-3xl"
+        className="animate-rise relative flex max-h-[93dvh] w-full flex-col overflow-hidden rounded-t-3xl bg-white shadow-2xl shadow-slate-950/30 ring-1 ring-white/40 sm:max-w-2xl sm:rounded-3xl"
       >
         <header className="relative flex shrink-0 items-start justify-between gap-4 overflow-hidden border-b border-slate-100 bg-gradient-to-r from-brand-50 via-white to-white px-5 py-4 sm:px-6 sm:py-5">
           <div aria-hidden="true" className="pointer-events-none absolute -top-10 -right-8 size-32 rounded-full bg-brand-100/70 blur-2xl" />
@@ -917,7 +919,7 @@ function VisitModal({ routeId, stop, products, onClose, onSaved }: VisitModalPro
             </div>
           </div>
 
-          <footer className="flex shrink-0 flex-col gap-2 border-t border-slate-100 bg-white/90 px-5 py-4 backdrop-blur sm:flex-row sm:items-center sm:justify-end sm:px-6">
+          <footer className="flex shrink-0 flex-col gap-2 border-t border-slate-100 bg-white/90 px-5 pt-4 pb-[max(1rem,env(safe-area-inset-bottom))] backdrop-blur sm:flex-row sm:items-center sm:justify-end sm:px-6 sm:pb-4">
             <button
               type="button"
               onClick={onClose}
