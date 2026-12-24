@@ -4,15 +4,15 @@ import { Skeleton } from "@/components/ui/skeleton";
 export default function AdminLoading() {
   return (
     <div
-      className="mx-auto w-full max-w-7xl space-y-6 2xl:max-w-[88rem]"
+      className="flex w-full flex-1 flex-col space-y-6"
       role="status"
       aria-live="polite"
       aria-label="Memuat dashboard analitik"
     >
       <Skeleton className="h-52 rounded-3xl bg-gradient-to-br from-brand-100 to-brand-50 sm:h-44" />
 
-      <div className="grid gap-4 sm:grid-cols-2 xl:grid-cols-4">
-        {Array.from({ length: 4 }, (_, index) => (
+      <div className="grid grid-cols-1 gap-4 min-[480px]:grid-cols-2 lg:grid-cols-3 2xl:grid-cols-5">
+        {Array.from({ length: 5 }, (_, index) => (
           <Skeleton
             key={index}
             className="h-36 rounded-3xl bg-white ring-1 ring-slate-200/80"

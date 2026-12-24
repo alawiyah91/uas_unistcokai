@@ -146,7 +146,7 @@ export default async function SalesPage({ searchParams }: SalesPageProps) {
     .slice(0, 6);
 
   return (
-    <div className="mx-auto w-full max-w-7xl space-y-5 2xl:max-w-[88rem]">
+    <div className="flex w-full flex-1 flex-col space-y-5">
       <header className="flex flex-col gap-5 xl:flex-row xl:items-end xl:justify-between">
         <div className="min-w-0">
           <p className="text-xs font-bold tracking-[0.18em] text-brand-600 uppercase">

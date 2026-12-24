@@ -327,13 +327,15 @@ export function AppShell({ variant, user, children }: AppShellProps) {
           </div>
         </header>
 
-        {/* Latar dekoratif lembut di belakang konten */}
-        <div className="relative flex-1">
+        {/* Latar dekoratif lembut di belakang konten. Main memakai flex-col +
+            flex-1 agar setiap halaman dapat memenuhi seluruh lebar & tinggi
+            area konten (full-bleed), bukan kotak terpusat dengan margin. */}
+        <div className="relative flex flex-1 flex-col">
           <div
             aria-hidden="true"
             className="pointer-events-none absolute inset-x-0 top-0 h-80 bg-gradient-to-b from-brand-50/70 via-slate-50/40 to-transparent print:hidden"
           />
-          <main className="relative flex-1 px-4 py-6 sm:px-6 lg:px-8 lg:py-8 print:p-0">
+          <main className="relative flex w-full flex-1 flex-col px-4 py-6 sm:px-6 lg:px-8 lg:py-8 print:p-0">
             {children}
           </main>
         </div>

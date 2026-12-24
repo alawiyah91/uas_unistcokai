@@ -127,7 +127,7 @@ export default async function RiwayatPage({ searchParams }: RiwayatPageProps) {
   };
 
   return (
-    <div className="mx-auto w-full max-w-7xl space-y-5 2xl:max-w-[88rem]">
+    <div className="flex w-full flex-1 flex-col space-y-5">
       {/* Banner judul */}
       <section className="animate-rise relative overflow-hidden rounded-3xl bg-gradient-to-br from-brand-900 via-brand-700 to-brand-500 p-6 text-white shadow-xl shadow-brand-950/15 sm:p-8">
         <div aria-hidden="true" className="pointer-events-none absolute inset-0">
